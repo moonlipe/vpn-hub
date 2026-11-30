@@ -63,3 +63,6 @@ __pycache__/
 # Banco do painel em desenvolvimento
 .panel-data/
 *.tsbuildinfo
+
+# Binário do painel (go build ./cmd/vpnhub-panel)
+/vpnhub-panel
