@@ -2,6 +2,16 @@
 
 Imagem container com **openfortivpn** (SAML/MFA via Playwright/Chromium headless), **snx-rs** (Check Point) e **WireGuard** — túneis simultâneos, cada um roteando apenas as sub-redes do cliente.
 
+Há três jeitos de usar, do mais completo ao mais simples:
+
+| Modo | Para quê | Onde |
+|---|---|---|
+| **Painel web** (recomendado) | Criar, editar e monitorar as VPNs pelo navegador, com login, perfis, MFA ao vivo e senhas em Podman secrets | [Painel web](#painel-web-vpnhub-panel) |
+| **Compose** | Um container por VPN, definido em arquivos | [Compose](#compose--um-container-por-vpn-várias-instâncias) |
+| **Container único** (legado) | Todas as VPNs no mesmo container | [Rodar](#rodar-container-único--legado) |
+
+No servidor Oracle Cloud, veja também o [DEPLOY-ORACLE.md](DEPLOY-ORACLE.md).
+
 ## Estrutura do projeto
 
 ```
@@ -17,7 +27,16 @@ vpners/
 ├── vpn-daemon/                   # Clonado via CI (não versionado neste repo)
 ├── forti-daemon.env.example      # Template de credenciais openfortivpn
 ├── snx-config.example.toml       # Template config snx-rs
-└── wireguard.conf.example       # Template config WireGuard
+├── wireguard.conf.example        # Template config WireGuard
+├── compose.example.yaml          # Template compose: um container por VPN
+├── compose.panel.example.yaml    # Template compose do painel web
+├── panel.env.example             # Variáveis do painel
+├── .env.example                  # Imagens e porta do painel para os composes
+├── deploy/                       # Scripts de migração e start-server.sh (servidor)
+├── Dockerfile.panel              # Imagem do painel (front React embutido no binário Go)
+├── cmd/vpnhub-panel/             # main do painel
+├── internal/                     # painel: api, auth, store, podman, monitor, tunnels, inventory
+└── web/                          # front do painel (React + TypeScript + Tailwind)
 ```
 
 ## Pré-requisitos no host
@@ -76,7 +95,7 @@ Para gateways sem SAML, adicione `FORTI_AUTH=password` no mesmo env file. O cont
 ```bash
 mkdir -p ~/vpn-configs/snx
 cp snx-config.example.toml ~/vpn-configs/snx/config.toml
-# Edite server-name, auth-type, routes
+# Edite server-name, login-type (veja `snx-rs -m info -s <servidor>`) e, se usar senha, user-name/password (base64)
 ```
 
 ### WireGuard
@@ -92,6 +111,8 @@ cp wireguard.conf.example ~/vpn-configs/wireguard/cliente-b.conf
 ```
 
 ## Compose — um container por VPN (várias instâncias)
+
+> Com o painel web, prefira criar os túneis por ele (seção [Túneis gerenciados](#túneis-gerenciados-pelo-painel)); o compose passa a ser só do painel. Este modo continua valendo para quem não usa o painel.
 
 Para subir **vários** openfortivpn, WireGuard ou snx-rs ao mesmo tempo, use o compose: cada VPN roda num container próprio, com namespace de rede isolado (todos podem usar `ppp0`/`wg0` sem conflito).
 
@@ -116,7 +137,112 @@ Para adicionar uma instância, copie um bloco de serviço e troque nome, arquivo
 
 Build local: `podman build -t vpn-hub:local .` e `VPN_HUB_IMAGE=vpn-hub:local` no `.env`.
 
+## Painel web (vpnhub-panel)
+
+Painel em Go (API + React embutido no binário) para ver e operar as VPNs pelo navegador, com login e permissões por VPN. Roda num **compose separado** e fala com o Podman pelo socket da API.
+
+**O que faz:** adota os containers de VPN que já existem (label `vpnhub.type` ou imagem `vpn-hub`; containers `--rm` são ignorados) e oferece:
+
+- **Dashboard** — KPIs (containers no ar, tráfego atual e pico, latência vs. SLA, alertas) e gráfico de tráfego RX/TX de 24h/7d/30d.
+- **Túneis VPN** — tabela com status real do túnel (ativa, degradada, offline, desligada), liga/desliga/reinicia, inspetor com IP no túnel, sub-redes roteadas, MTU, handshake e latência. Endpoints e chaves públicas ficam mascarados e só aparecem para quem pode revelá-los (cada revelação é auditada).
+- **Logs & Auditoria** — eventos do monitor (queda, degradação, retorno), do Podman (start, stop, encerramento com erro, OOM) e ações de usuários, mais um console ao vivo do container e dos arquivos em `/var/log/vpn-hub/`.
+- **Perfis de acesso**, **Usuários**, **Configurações** (SLA, webhook de notificação, reinício automático de túneis caídos, encerrar sessões) e **Minha conta**.
+
+As métricas vêm de uma sonda executada a cada `PANEL_METRICS_INTERVAL` via `podman exec` (contadores de `/proc/net/dev`, `ip`, `wg show` e ping no alvo de latência); a imagem das VPNs não muda. A chave privada do WireGuard e as variáveis de ambiente dos containers nunca saem do servidor.
+
+```bash
+systemctl --user enable --now podman.socket   # API do Podman (rootless)
+cp compose.panel.example.yaml compose.panel.yaml
+cp panel.env.example panel.env
+# no .env: PANEL_PORT e PANEL_BIND_IP (IP do host na VPN WireGuard de administração)
+podman compose -p vpnhub-panel -f compose.panel.yaml up -d
+podman logs vpnhub-panel        # senha inicial do admin, se não definida em panel.env
+```
+
+A porta só é publicada em `PANEL_BIND_IP`, então o painel não fica exposto na interface pública. Não é preciso abrir a porta no firewall.
+
+**Permissões:** o acesso é dado por **perfis**. Cada perfil tem um escopo de túneis (lista explícita ou "todos, inclusive futuros"), membros e permissões que se somam quando o usuário está em mais de um perfil:
+
+| Permissão | Pode |
+|---|---|
+| (membro) | ver status, métricas, eventos e logs dos túneis do escopo |
+| Ligar / desligar túneis | ligar, desligar e reiniciar containers |
+| Editar túneis | nome de exibição e alvo de latência |
+| Revelar endpoints e chaves | desmascarar gateway/endpoint e chaves públicas |
+| Configurações globais | SLA, notificações, perfis e usuários (vê também eventos do painel) |
+| (só superadmin) | criar, editar, importar e excluir túneis |
+
+Superadministradores ignoram perfis e são os únicos que concedem o papel de superadmin ou a permissão de configurações globais. Túneis fora do escopo não aparecem. Senhas criadas ou redefinidas por terceiros são provisórias (troca obrigatória no primeiro login). Eventos ficam 90 dias; métricas, 31.
+
+### Túneis gerenciados pelo painel
+
+Superadministradores criam, editam e excluem túneis pela tela **Túneis VPN** (botão **Novo túnel**). Nenhum outro perfil pode, porque criar containers privilegiados equivale a ter acesso ao Podman do host. Com o painel, ele passa a ser a fonte da verdade das VPNs; o compose fica só para o próprio painel.
+
+- **Engines:** FortiGate (SAML ou usuário/senha), WireGuard (gera a chave no servidor ou aceita uma existente; dá para colar um `.conf`) e Check Point (snx-rs). Port-forwards, DNS e debug são comuns a todas.
+- **Segredos:** senhas, chave privada e PSKs viram **Podman secrets** (`vpnhub.<container>.*`), montados com modo 0400 ou injetados como variável. Não aparecem no `podman inspect` nem na API; o editor só mostra "mantida" e campo em branco preserva o valor.
+- **Container:** a imagem vem de `PANEL_VPN_IMAGE`; labels `vpnhub.type` e `vpnhub.managed=true`; `restart=always`. A porta de escuta do WireGuard é publicada em UDP e os port-forwards em TCP, no IP definido por `PANEL_FORWARD_BIND_IP` (vazio = todas as interfaces). Forti ganha o volume `<container>-state` com a sessão SAML.
+- **Editar** recria o container (o túnel cai por alguns segundos). **Excluir** remove o container e os secrets; o volume de sessão do Forti só sai se você marcar a opção.
+- **MFA ao vivo:** quando um Forti SAML pede aprovação, o número aparece num banner no topo de todas as telas, para quem vê aquele túnel, e é enviado ao webhook, se configurado.
+- **Containers do compose:** no inspetor, **Assumir gerenciamento** lê a configuração atual (variáveis, config montada, volume de sessão), grava os segredos como secrets e recria o container. Depois, tire o serviço do `compose.yaml`.
+
+#### Como criar uma VPN pelo painel
+
+1. Entre como superadministrador, abra **Túneis VPN** e clique em **Novo túnel**.
+2. Escolha a engine e preencha **Identificação**: nome do container (minúsculas, números, `.` `_` `-`; não muda depois), nome de exibição e, opcionalmente, o alvo de latência (IP do outro lado, usado no ping de saúde).
+3. Preencha os campos da engine (tabela abaixo), os **port-forwards** e, se precisar, o **Avançado** (DNS do container e logs detalhados).
+4. **Criar túnel.** Na primeira vez a imagem é baixada, o que pode levar alguns minutos. O painel abre o inspetor do novo túnel.
+
+| Engine | Campos principais |
+|---|---|
+| **FortiGate** | Gateway (`host:porta`), usuário, senha e autenticação. **SAML**: a sessão Microsoft fica no volume `<container>-state` (~14 dias sem novo MFA) e o número do MFA aparece no banner. **Usuário/senha**: aceita certificado confiável (sha256), realm e flags extras. |
+| **WireGuard** | Chave privada (gerar no servidor ou usar uma existente), endereço, DNS, MTU, porta de escuta e peers (chave pública, endpoint, AllowedIPs, keepalive, PSK opcional). **Importar .conf** preenche tudo a partir de um arquivo colado. AllowedIPs `0.0.0.0/0` é recusado. |
+| **Check Point** | Servidor, **tipo de login** do gateway, usuário e senha, IP do watchdog e opções extras do TOML. Para ver os tipos de login do gateway: `snx-rs -m info -s <servidor>` (ex.: `vpn_Username_Password`). A senha pode ser digitada em texto ou colada em base64, de um `config.toml` antigo; o painel converte. Sub-redes são opcionais: vazio usa as rotas do gateway. |
+
+**Port-forwards:** cada linha publica uma porta do host que encaminha, pelo túnel, para um serviço do cliente (por exemplo `4000 → 10.0.0.100:3389` para RDP). Só essas portas saem do container; o host não alcança as sub-redes do cliente diretamente, o que mantém as VPNs isoladas entre si.
+
+**Depois de criado:** o inspetor tem **Editar configuração**, **Excluir túnel** e **Assumir gerenciamento** (para containers que vieram do compose). Para testar o caminho de um port-forward, use `podman exec <container> ping <ip-do-cliente>`.
+
+**Limites conhecidos:** dois túneis WireGuard no mesmo host se alcançam por `host.containers.internal:<porta>`, não pelo IP da LAN do host. Os segredos ficam em Podman secrets, protegidos por permissão de arquivo (`600`) e sem criptografia em repouso; para proteger discos e backups, use criptografia de disco no servidor.
+
+Para os túneis voltarem após um reboot (Podman rootless), habilite o serviço que reinicia containers `restart=always`:
+
+```bash
+systemctl --user enable podman-restart.service
+loginctl enable-linger "$USER"
+```
+
+#### Variáveis do painel
+
+Definidas em `panel.env` (e `PANEL_PORT`/`PANEL_BIND_IP` no `.env` ao lado do compose). Só `PANEL_PORT` é obrigatória.
+
+| Variável | Padrão | Descrição |
+|---|---|---|
+| `PANEL_PORT` | *(obrigatória)* | Porta HTTP do painel |
+| `PANEL_BIND_IP` | *(obrigatória no compose)* | IP do host onde a porta é publicada (o da VPN de administração) |
+| `PANEL_ADMIN_USER` | `admin` | Nome do primeiro superadmin (só com o banco vazio) |
+| `PANEL_ADMIN_PASSWORD` | *(gerada)* | Senha inicial (mín. 10 caracteres); sem ela, uma é gerada e mostrada uma vez em `podman logs` |
+| `PANEL_SESSION_TTL` | `12h` | Expiração da sessão por inatividade (máximo absoluto: 7 dias) |
+| `PANEL_COOKIE_SECURE` | `false` | `true` só se servido via HTTPS |
+| `PANEL_SYNC_INTERVAL` | `15s` | Descoberta de containers de VPN |
+| `PANEL_METRICS_INTERVAL` | `15s` | Coleta de métricas e status dos túneis |
+| `PANEL_IMAGE_MATCH` | `vpn-hub` | Texto que a imagem deve conter para o container ser adotado |
+| `PANEL_VPN_IMAGE` | `ghcr.io/moonlipe/vpn-hub:latest` | Imagem dos túneis criados pelo painel |
+| `PANEL_FORWARD_BIND_IP` | *(todas as interfaces)* | IP do host onde port-forwards e a porta de escuta do WireGuard são publicados |
+| `PANEL_DATA_DIR` / `PODMAN_SOCKET` | `/data` / `/run/podman/podman.sock` | Ajustados no compose; só mude em desenvolvimento |
+
+**Desenvolvimento:**
+
+```bash
+PANEL_PORT=8080 PANEL_DATA_DIR=./.panel-data \
+  PODMAN_SOCKET=$XDG_RUNTIME_DIR/podman/podman.sock go run ./cmd/vpnhub-panel
+cd web && npm install && npm run dev       # Vite com proxy de /api para :8080
+```
+
+Build da imagem: `podman build -f Dockerfile.panel -t vpn-hub-panel:local .` (o CI publica `ghcr.io/moonlipe/vpn-hub-panel:latest`).
+
 ## Rodar (container único — legado)
+
+> Mantido por compatibilidade. Para novas instalações, use o painel ou o compose: no container único todas as VPNs dividem a mesma rede, e um `pkill` ou uma rota conflitante em uma afeta as outras.
 
 ### Local (build + execução)
 
@@ -252,7 +378,7 @@ Screenshots ficam em `/opt/vpn-daemon/.local/share/vpn-daemon/screenshots/` dent
 ## Verificar túneis
 
 ```bash
-# Ver interfaces ativas (deve mostrar ppp0, snx-xfrm, wg*)
+# Ver interfaces ativas (deve mostrar ppp0, snx0/snx-xfrm, wg*)
 podman exec vpn-hub ip -brief addr show
 
 # Verificar interface ppp0 especificamente
@@ -277,11 +403,12 @@ podman exec vpn-hub tail -f /var/log/vpn-hub/socat.log
 
 ## Roteamento simultâneo
 
-Cada VPN roteia **apenas** as sub-redes do seu cliente (`no-default-route` / `AllowedIPs` restrito), então as interfaces coexistem sem conflito. Se algum cliente exigir 0.0.0.0/0, será necessário policy routing com tabelas separadas + `ip rule`.
+Cada VPN roteia **apenas** as sub-redes do seu cliente (`default-route = false` / `AllowedIPs` restrito), então as interfaces coexistem sem conflito. Se algum cliente exigir 0.0.0.0/0, será necessário policy routing com tabelas separadas + `ip rule`.
 
 ## Segurança
 
-- Credenciais nunca entram na imagem — sempre via `--env-file`
+- Credenciais nunca entram na imagem — via `--env-file` ou, nos túneis criados pelo painel, via Podman secrets
+- O painel nunca deve ser exposto na internet: publique-o só no IP da VPN de administração (`PANEL_BIND_IP`)
 - Daemon roda como `vpndaemon` (não-root) com sudo restrito ao `openfortivpn`
 - `NET_ADMIN` é privilégio elevado — trate o host como perímetro de confiança
 - Volume `vpn-daemon-state` guarda sessão de auth — trate como credencial
@@ -313,6 +440,9 @@ Cada VPN roteia **apenas** as sub-redes do seu cliente (`no-default-route` / `Al
 | snx-xfrm cai | Config com login-type errado | Usar `vpn_Username_Password` (case-sensitive) |
 | ppp0 não sobe | Permissão ou módulo | Verificar `modprobe` + `chmod` |
 | chrome-error:// | Sessão SAML expirada | Deletar volume `vpn-daemon-state` e reiniciar |
+| `Missing required parameters: server name and/or login type` (snx-rs) | `config.toml` com chaves que o snx-rs não conhece (`auth-type`, `routes`) | Usar `login-type` e `add-routes`; veja `snx-config.example.toml` |
+| `Invalid symbol ..., offset ...` (snx-rs) | `password` do toml em texto puro | O snx-rs exige base64: `printf '%s' 'senha' \| base64` (o painel converte sozinho) |
+| Porta publicada (`4000`) não abre | Destino do forward sem resposta (firewall do cliente) ou porta errada | `podman exec <container> ping <ip>` e teste a porta do destino de dentro do container |
 
 ## CI/CD
 

@@ -1,0 +1,40 @@
+# =============================================================
+# compose.panel.example.yaml — painel web (separado das VPNs)
+# =============================================================
+#   cp compose.panel.example.yaml compose.panel.yaml
+#   cp panel.env.example panel.env        # e ajuste
+#   # no .env (ao lado do compose): PANEL_PORT e PANEL_BIND_IP
+#   systemctl --user enable --now podman.socket
+#   podman compose -p vpnhub-panel -f compose.panel.yaml up -d
+#   podman logs vpnhub-panel              # senha do admin, se gerada
+#
+# Projeto separado (-p vpnhub-panel): `podman compose down` nas VPNs não
+# derruba o painel e atualizar o painel não reinicia túnel.
+#
+# Acesso só pela VPN de administração: a porta é publicada APENAS no IP
+# do host nessa VPN (PANEL_BIND_IP), nunca em 0.0.0.0.
+# =============================================================
+name: vpnhub-panel
+
+services:
+  vpnhub-panel:
+    image: ${VPN_HUB_PANEL_IMAGE:-ghcr.io/moonlipe/vpn-hub-panel:latest}
+    container_name: vpnhub-panel
+    restart: always
+    labels:
+      vpnhub.role: panel
+    env_file: ./panel.env
+    environment:
+      PANEL_PORT: ${PANEL_PORT:?defina PANEL_PORT no .env}
+    ports:
+      - "${PANEL_BIND_IP:?defina PANEL_BIND_IP no .env}:${PANEL_PORT}:${PANEL_PORT}"
+    volumes:
+      # API do Podman do usuário (rootless). Dá controle total sobre os
+      # containers desse usuário — por isso o painel exige login.
+      - ${XDG_RUNTIME_DIR:?rode como o usuário do podman}/podman/podman.sock:/run/podman/podman.sock
+      - vpnhub-panel-data:/data
+    security_opt:
+      - label=disable   # hosts com SELinux: permite acessar o socket
+
+volumes:
+  vpnhub-panel-data:

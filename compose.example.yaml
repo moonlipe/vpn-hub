@@ -1,6 +1,11 @@
 # =============================================================
 # compose.example.yaml — um container por VPN
 # =============================================================
+# Com o painel web (compose.panel.example.yaml), as VPNs são criadas por ele
+# e este arquivo deixa de ser necessário. Containers daqui podem ser
+# adotados no painel ("Assumir gerenciamento"); depois, remova o serviço
+# correspondente para o compose não recriá-lo.
+#
 # Copie para compose.yaml (gitignored) e ajuste os serviços:
 #   cp compose.example.yaml compose.yaml
 #   cp .env.example .env
@@ -44,6 +49,9 @@ x-vpn-base: &vpn-base
 
 x-forti-base: &forti-base
   <<: *vpn-base
+  # vpnhub.type: o painel web usa para identificar o tipo de VPN
+  labels:
+    vpnhub.type: forti
   devices:
     - /dev/net/tun
     - /dev/ppp
@@ -82,6 +90,8 @@ services:
   snx-cliente-c:
     <<: *vpn-base
     container_name: snx-cliente-c
+    labels:
+      vpnhub.type: snx
     environment:
       SNX_HEALTHCHECK_IP: "10.20.0.1"   # remova para desativar o watchdog
       SOCAT_FORWARDS: "4200:10.20.0.10:3389"
@@ -96,6 +106,8 @@ services:
   wg-cliente-d:
     <<: *vpn-base
     container_name: wg-cliente-d
+    labels:
+      vpnhub.type: wireguard
     environment:
       SOCAT_FORWARDS: "4300:192.168.100.10:5432"
     ports:
@@ -106,6 +118,8 @@ services:
   wg-cliente-e:
     <<: *vpn-base
     container_name: wg-cliente-e
+    labels:
+      vpnhub.type: wireguard
     volumes:
       - ./vpn-config/wireguard/cliente-e.conf:/etc/vpn-hub/wireguard/wg0.conf:ro,Z
 

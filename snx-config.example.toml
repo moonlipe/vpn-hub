@@ -1,18 +1,28 @@
 # /etc/vpn-hub/snx/config.toml
-# Referência: https://github.com/ancwrd1/snx-rs
+# Referência: https://github.com/ancwrd1/snx-rs (as chaves são as opções longas do `snx-rs --help`)
 
 server-name = "vpn.clienteB.com.br"
-auth-type = "saml"  # ou "password" / "cert", conforme o cliente
 
-# Se auth-type = "password":
+# Tipo de login: varia por gateway. Para listar os disponíveis:
+#   snx-rs -m info -s vpn.clienteB.com.br
+# Ex.: vpn_Username_Password (senha), vpn_MFA_Azure (SAML), vpn
+login-type = "vpn_Username_Password"
+
+# Para tipos de login com senha. A senha vai em BASE64 (exigência do snx-rs):
+#   printf '%s' 'sua_senha' | base64
 # user-name = "seu_usuario"
-# password = "sua_senha"
+# password = "c3VhX3NlbmhhCg=="
 
 # Interface de rede que o snx-rs vai criar
 if-name = "snx0"
 
-# Não substituir a rota default -- rotear só as sub-redes do cliente
-no-default-route = true
+# Não substituir a rota default (padrão do snx-rs) -- rotear só as sub-redes do cliente
+default-route = false
 
-# Sub-redes do cliente B que devem passar por esse túnel
-routes = ["10.20.0.0/16", "172.16.5.0/24"]
+# Opcional: sub-redes extras (separadas por vírgula). Sem isto, valem as rotas
+# enviadas pelo gateway.
+# add-routes = "10.20.0.0/16,172.16.5.0/24"
+
+# Comuns em gateways com certificado próprio / IPSec:
+# ignore-server-cert = true
+# tunnel-type = "ipsec"

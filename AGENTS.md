@@ -6,12 +6,15 @@ Referência rápida para trabalhar neste projeto. Evita ler README/DEPLOY na ín
 
 Container Podman unificado com 3 VPNs simultâneas:
 - **openfortivpn** — SAML/MFA via Playwright/Chromium headless → interface `ppp0`
-- **snx-rs** — Check Point VPN → interface `snx-xfrm`
+- **snx-rs** — Check Point VPN → interface `snx0` (nos túneis do painel; `snx-xfrm` em configs antigas sem `if-name`)
 - **WireGuard** → interfaces `wg*` (uma por arquivo .conf)
 
 Cada VPN rota apenas as sub-redes do seu cliente (sem conflito).
 
-**Modo compose (recomendado para várias instâncias):** `compose.example.yaml` → `compose.yaml` (gitignored).
+**Painel web (recomendado):** cria/edita/monitora as VPNs, um container por VPN, com credenciais em Podman secrets
+(veja "Painel web" abaixo). O compose fica só para o próprio painel (`compose.panel.example.yaml`).
+
+**Modo compose (alternativa sem painel):** `compose.example.yaml` → `compose.yaml` (gitignored).
 Um container por VPN (netns isolado), mesma imagem; o entrypoint sobe só o que a config montada ativa.
 openfortivpn tem dois modos via `FORTI_AUTH`: `saml` (padrão, `vpn_daemon.py`) ou `password` (`start-forti-password.sh`).
 
@@ -32,6 +35,19 @@ vpners/
 ├── vpn-daemon/                   # Clonado via CI de moonlipe/openforti-saml-resolver (gitignored)
 │   └── vpn_daemon.py             # Daemon Python: Playwright + openfortivpn SAML
 ├── compose.example.yaml          # Template compose: um serviço por VPN
+├── compose.panel.example.yaml    # Template compose do painel web (projeto separado)
+├── Dockerfile.panel              # Imagem do painel: React (Vite) → embed no binário Go
+├── cmd/vpnhub-panel/             # main do painel (config só por env; PANEL_PORT obrigatória)
+├── internal/
+│   ├── podman/                   # cliente mínimo da API libpod (socket unix, sem cgo)
+│   ├── store/                    # SQLite (modernc): users, sessions, vpns, grants, audit
+│   ├── auth/                     # bcrypt, sessões (cookie, hash no banco), rate limit
+│   ├── inventory/                # adota containers de VPN (label vpnhub.type ou imagem)
+│   ├── monitor/                  # sonda via podman exec, eventos, auto-restart, webhook, captura do MFA
+│   ├── tunnels/                  # Spec/Secrets das VPNs, render de wg0.conf/config.toml, Apply/Import/Remove
+│   ├── config/                   # variáveis PANEL_* (env)
+│   └── api/                      # REST JSON + SSE de logs, RBAC por VPN
+├── web/                          # front React+TS (Vite); web/dist embutido via go:embed
 ├── .env.example                  # VPN_HUB_IMAGE para o compose
 ├── forti-daemon.env.example      # Template: VPN_GATEWAY, VPN_USERNAME, VPN_PASSWORD, FORTI_AUTH
 ├── snx-config.example.toml       # Template config snx-rs
@@ -103,6 +119,36 @@ vpn-configs/
 | Config | `./vpn-config/` | `~/vpn-configs/` |
 | Env file | `./vpn-config/forti-daemon.env` | `~/vpn-configs/forti-daemon.env` |
 
+## Painel web
+
+- Compose próprio (`-p vpnhub-panel`), fala com o Podman via socket montado.
+- Adota containers existentes (label `vpnhub.type` ou imagem; ignora `--rm`); ações = start/stop/restart; logs via SSE.
+- Acesso por perfis (`internal/store/profiles.go`): perms power/edit/reveal/settings + escopo de VPNs;
+  `users.is_admin` = superadmin. VPN fora do escopo → 404.
+- `internal/monitor`: sonda via `podman exec` (sem mudar a imagem), status com histerese de 2 coletas,
+  amostras por minuto (`samples`), eventos (`events`) do monitor + `podman events` + auditoria, webhook, auto-restart.
+- Chave privada WG nunca é lida (`wg show` só de public-key/endpoints/handshakes); endpoint/chave pública
+  só via `GET /api/vpns/{id}/secrets` (perm reveal, auditado).
+- Front: Tailwind v4 com os tokens do design Hub VPN em `web/src/styles.css`; fontes/ícones self-hosted (CSP `'self'`).
+- `Config.Env` do inspect contém senhas: **nunca** devolver pela API.
+- Logs de arquivo usam `podman exec tail -F`; o PID é morto ao fim do stream
+  (o Podman não fecha o pipe do exec quando o cliente desconecta).
+- `web/dist/.gitkeep` precisa existir para o `go build` sem rodar o npm.
+- Túneis gerenciados (`internal/tunnels`, `internal/api/handlers_tunnels.go`): só superadmin (`adminOnly`).
+  Spec sem segredos em `vpns.spec`; segredos em Podman secrets `vpnhub.<container>.{store,password,wgconf,snxconf}`
+  (`store` = JSON com tudo, nunca montado). `Apply` grava secrets antes de remover o container. Labels `vpnhub.managed=true`.
+  "Assumir gerenciamento" (`Import`) lê env/config de um container do compose e o recria gerenciado.
+- MFA do Forti SAML (`internal/monitor/mfa.go`): `tail -F` do `vpn_daemon.log` por container; `GET /api/mfa` + banner global no front.
+
+### Chaves do config.toml do snx-rs (não inventar nomes)
+
+As chaves são as opções longas de `snx-rs --help`: `server-name`, `login-type` (ex.: `vpn_Username_Password`;
+`snx-rs -m info -s <servidor>` lista os do gateway), `user-name`, `password` (**em base64**), `if-name`,
+`default-route = false`, `add-routes = "a,b"` (string separada por vírgula), `ignore-server-cert`, `tunnel-type`.
+`auth-type`, `routes` e `no-default-route` **não existem** e causam
+`Missing required parameters: server name and/or login type`. O painel guarda a senha em texto no secret
+e converte para base64 ao gerar o toml; `Import` faz o caminho inverso.
+
 ## Correções Aplicadas (não reverter)
 
 1. **MFA selector**: `#idRichContext_DisplaySignNumber` → `#idRichContext_DisplaySign` (Microsoft mudou o DOM)
@@ -110,6 +156,8 @@ vpn-configs/
 3. **snx-watchdog**: sem `tee -a` (evita log duplicado)
 4. **PPP no Oracle**: `modprobe ppp_generic` + `chmod 666` (NÃO precisa trocar kernel)
 5. **start-snx.sh**: sem `exec` (watchdog precisa controlar o processo)
+6. **Painel/snx**: chaves e senha base64 do toml (seção acima); a sonda lê `server-name` (com hífen)
+7. **Modal do front**: `onClose` fica num ref; um efeito com `onClose` nas deps roubava o foco a cada tecla
 
 ## Comandos Úteis
 
@@ -143,6 +191,8 @@ sudo chmod 666 /dev/ppp
 | `chrome-error://` | Sessão expirada, deletar volume vpn-daemon-state |
 | MFA `500` em vez de número | Selector antigo, rebuildar imagem |
 | snx-xfrm cai | Verificar config: `vpn_Username_Password` (case-sensitive) |
+| snx-rs `Missing required parameters` | Chaves inválidas no toml: usar `login-type`/`add-routes` |
+| snx-rs `Invalid symbol N, offset M` | `password` no toml fora de base64 |
 
 ## CI/CD
 

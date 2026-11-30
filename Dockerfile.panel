@@ -1,0 +1,43 @@
+# =============================================================
+# vpnhub-panel — painel web (Go + React embutido)
+# =============================================================
+# podman build -f Dockerfile.panel -t vpn-hub-panel:local .
+#
+# Copia só o necessário (nada de vpn-config/, .env etc. do contexto).
+# =============================================================
+
+# ---------- front (React + Vite) ----------
+FROM node:24-alpine AS web
+WORKDIR /src/web
+COPY web/package.json web/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY web/index.html web/vite.config.ts web/tsconfig.json ./
+COPY web/public ./public
+COPY web/src ./src
+RUN npm run build
+
+# ---------- binário Go (estático, com o front embutido) ----------
+FROM golang:1.26-alpine AS build
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY cmd ./cmd
+COPY internal ./internal
+COPY web/embed.go ./web/embed.go
+COPY --from=web /src/web/dist ./web/dist
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/vpnhub-panel ./cmd/vpnhub-panel
+
+# ---------- imagem final ----------
+# Roda como root DENTRO do container: no Podman rootless isso é o usuário do
+# host, dono do socket do Podman. Não há shell nem pacotes na imagem.
+FROM gcr.io/distroless/static-debian12
+LABEL org.opencontainers.image.description="Painel web do vpn-hub"
+# o inventário ignora containers com esta label
+LABEL vpnhub.role="panel"
+COPY --from=build /out/vpnhub-panel /usr/local/bin/vpnhub-panel
+ENV PANEL_DATA_DIR=/data \
+    PODMAN_SOCKET=/run/podman/podman.sock
+VOLUME /data
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+    CMD ["/usr/local/bin/vpnhub-panel", "healthcheck"]
+ENTRYPOINT ["/usr/local/bin/vpnhub-panel"]

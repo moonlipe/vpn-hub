@@ -26,6 +26,7 @@ compose.override.yaml
 compose.override.yml
 docker-compose.yaml
 docker-compose.yml
+compose.panel.yaml
 
 # Sessão do navegador, cookies e screenshots do Chromium (VPN_SCREENSHOTS)
 **/saml_cookie
@@ -35,6 +36,11 @@ docker-compose.yml
 
 # Logs
 *.log
+
+# Painel (front)
+web/node_modules/
+web/dist/*
+!web/dist/.gitkeep
 
 # Python
 __pycache__/
@@ -53,3 +59,7 @@ __pycache__/
 *.swp
 *~
 .DS_Store
+
+# Banco do painel em desenvolvimento
+.panel-data/
+*.tsbuildinfo

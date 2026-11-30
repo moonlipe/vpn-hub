@@ -1,0 +1,213 @@
+/* Hub VPN — tokens do design system (stitch_vpn_administration_dashboard/hub_vpn_design_system.md).
+   Os nomes reproduzem o tailwind.config do protótipo: light-* / dark-* com variante dark por classe. */
+@import "tailwindcss";
+@plugin "@tailwindcss/forms";
+
+@import "@fontsource/plus-jakarta-sans/latin-400.css";
+@import "@fontsource/plus-jakarta-sans/latin-500.css";
+@import "@fontsource/plus-jakarta-sans/latin-600.css";
+@import "@fontsource/plus-jakarta-sans/latin-700.css";
+@import "@fontsource/schibsted-grotesk/latin-600.css";
+@import "@fontsource/schibsted-grotesk/latin-700.css";
+@import "@fontsource/spline-sans-mono/latin-400.css";
+@import "@fontsource/spline-sans-mono/latin-500.css";
+@import "material-symbols/outlined.css";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --color-success: #0e6b4e;
+  --color-on-success: #ffffff;
+  --color-success-container: #d8f3e5;
+  --color-on-success-container: #003827;
+  --color-warning: #904d00;
+  --color-on-warning: #ffffff;
+  --color-warning-container: #ffede3;
+  --color-on-warning-container: #4d2600;
+
+  --color-light-primary: #005139;
+  --color-light-on-primary: #ffffff;
+  --color-light-primary-container: #0e6b4e;
+  --color-light-on-primary-container: #ffffff;
+  --color-light-secondary: #904d00;
+  --color-light-on-secondary: #ffffff;
+  --color-light-secondary-container: #ffdcc3;
+  --color-light-on-secondary-container: #4d2600;
+  --color-light-tertiary: #75312d;
+  --color-light-error: #ba1a1a;
+  --color-light-on-error: #ffffff;
+  --color-light-error-container: #ffdad6;
+  --color-light-on-error-container: #93000a;
+  --color-light-surface: #f7faf6;
+  --color-light-surface-container-lowest: #ffffff;
+  --color-light-surface-container-low: #f1f5f0;
+  --color-light-surface-container: #ebefea;
+  --color-light-surface-container-high: #e5e9e5;
+  --color-light-surface-container-highest: #e0e3df;
+  --color-light-on-surface: #181d1a;
+  --color-light-surface-variant: #dae5dd;
+  --color-light-on-surface-variant: #3f4943;
+  --color-light-outline: #6f7a73;
+  --color-light-outline-variant: #bec9c1;
+
+  --color-dark-primary: #85d7b3;
+  --color-dark-on-primary: #003827;
+  --color-dark-primary-container: #0e6b4e;
+  --color-dark-on-primary-container: #ffffff;
+  --color-dark-secondary: #ffb77d;
+  --color-dark-on-secondary: #4d2600;
+  --color-dark-secondary-container: #6e3900;
+  --color-dark-on-secondary-container: #ffdcc3;
+  --color-dark-tertiary: #ffb3ad;
+  --color-dark-error: #ffb4ab;
+  --color-dark-on-error: #690005;
+  --color-dark-error-container: #93000a;
+  --color-dark-on-error-container: #ffdad6;
+  --color-dark-surface: #101412;
+  --color-dark-surface-container-lowest: #0b0f0d;
+  --color-dark-surface-container-low: #181d1a;
+  --color-dark-surface-container: #1c211e;
+  --color-dark-surface-container-high: #272b28;
+  --color-dark-surface-container-highest: #313633;
+  --color-dark-on-surface: #e0e3df;
+  --color-dark-surface-variant: #3f4943;
+  --color-dark-on-surface-variant: #bec9c1;
+  --color-dark-outline: #88938c;
+  --color-dark-outline-variant: #3f4943;
+
+  /* Série TX do gráfico: passo da rampa terciária validado contra o primary
+     (scripts/validate_palette.js: CVD e visão normal aprovados nos dois modos). */
+  --color-light-chart-tx: #b85c55;
+  --color-dark-chart-tx: #c9706a;
+
+  --radius-sm: 6px;
+  --radius: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 24px;
+
+  --spacing-gutter-xs: 4px;
+  --spacing-gutter-sm: 8px;
+  --spacing-gutter-md: 16px;
+  --spacing-gutter-lg: 24px;
+  --spacing-gutter-xl: 32px;
+  --spacing-section: 40px;
+  --spacing-page-margin: 32px;
+
+  --font-display: "Schibsted Grotesk", sans-serif;
+  --font-headline: "Schibsted Grotesk", sans-serif;
+  --font-title: "Plus Jakarta Sans", sans-serif;
+  --font-body: "Plus Jakarta Sans", sans-serif;
+  --font-label: "Plus Jakarta Sans", sans-serif;
+  --font-mono: "Spline Sans Mono", monospace;
+
+  --text-display-lg: 40px;
+  --text-display-lg--line-height: 48px;
+  --text-display-lg--letter-spacing: -0.75px;
+  --text-display-lg--font-weight: 700;
+  --text-headline-lg: 32px;
+  --text-headline-lg--line-height: 38px;
+  --text-headline-lg--letter-spacing: -0.5px;
+  --text-headline-lg--font-weight: 700;
+  --text-headline-md: 24px;
+  --text-headline-md--line-height: 30px;
+  --text-headline-md--letter-spacing: -0.25px;
+  --text-headline-md--font-weight: 600;
+  --text-headline-sm: 18px;
+  --text-headline-sm--line-height: 24px;
+  --text-headline-sm--letter-spacing: -0.1px;
+  --text-headline-sm--font-weight: 600;
+  --text-title-md: 16px;
+  --text-title-md--line-height: 22px;
+  --text-title-md--font-weight: 600;
+  --text-body-lg: 16px;
+  --text-body-lg--line-height: 24px;
+  --text-body-lg--font-weight: 400;
+  --text-body-md: 14px;
+  --text-body-md--line-height: 20px;
+  --text-body-md--font-weight: 400;
+  --text-body-sm: 12px;
+  --text-body-sm--line-height: 16px;
+  --text-body-sm--letter-spacing: 0.1px;
+  --text-body-sm--font-weight: 400;
+  --text-label-lg: 14px;
+  --text-label-lg--line-height: 20px;
+  --text-label-lg--letter-spacing: 0.1px;
+  --text-label-lg--font-weight: 600;
+  --text-label-md: 12px;
+  --text-label-md--line-height: 16px;
+  --text-label-md--letter-spacing: 0.2px;
+  --text-label-md--font-weight: 600;
+  --text-label-sm: 11px;
+  --text-label-sm--line-height: 14px;
+  --text-label-sm--letter-spacing: 0.3px;
+  --text-label-sm--font-weight: 600;
+  --text-mono-md: 13px;
+  --text-mono-md--line-height: 18px;
+  --text-mono-md--font-weight: 500;
+  --text-mono-sm: 12px;
+  --text-mono-sm--line-height: 16px;
+  --text-mono-sm--font-weight: 400;
+
+  --duration-state-change: 120ms;
+  --duration-surface-enter: 220ms;
+  --duration-surface-exit: 150ms;
+  --ease-state-change: ease-out;
+  --ease-surface-enter: cubic-bezier(0.2, 0, 0, 1);
+  --ease-surface-exit: cubic-bezier(0.3, 0, 1, 1);
+}
+
+/* duration-* do protótipo (tailwind v3 extend) */
+@utility duration-state-change {
+  transition-duration: var(--duration-state-change);
+}
+@utility duration-surface-enter {
+  transition-duration: var(--duration-surface-enter);
+}
+
+/* Tailwind v4 usa 4px como "rounded" padrão; o design pede 8px. */
+@utility rounded {
+  border-radius: var(--radius);
+}
+
+.material-symbols-outlined {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  line-height: 1 !important;
+  box-sizing: content-box;
+  overflow: hidden;
+  white-space: nowrap;
+  direction: ltr;
+  vertical-align: middle;
+  font-size: inherit;
+}
+.icon-fill {
+  font-variation-settings: "FILL" 1;
+}
+
+html {
+  color-scheme: light;
+}
+html.dark {
+  color-scheme: dark;
+}
+
+@keyframes surface-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.98);
+  }
+}
+.animate-surface-enter {
+  animation: surface-enter var(--duration-surface-enter) var(--ease-surface-enter);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0ms !important;
+    animation-duration: 0ms !important;
+  }
+}
