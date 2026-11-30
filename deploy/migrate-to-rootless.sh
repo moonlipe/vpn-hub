@@ -12,9 +12,9 @@ set -euo pipefail
 #   2. /dev/ppp acessível (modprobe + chmod 666)
 #   3. copia volumes do root para o usuário (sessão Azure AD → sem novo MFA)
 #   4. derruba os containers rootful e desativa o auto-start do root
-#   5. libera no iptables as portas publicadas no compose.yaml
-#      (rootless escuta direto no host → passa pela chain INPUT, que o
-#      firewall padrão da Oracle bloqueia; rootful usava DNAT e não passava)
+#   5. libera no firewall do host (firewalld, ufw ou iptables) as portas
+#      publicadas no compose.yaml (rootless escuta direto no host → passa
+#      pelo filtro de entrada; rootful usava DNAT e não passava)
 #   6. linger + podman-restart.service de usuário (auto-start no boot)
 #   7. sobe tudo rootless via start-server.sh
 # =============================================================
@@ -70,22 +70,35 @@ sudo chown -R "$USER:" .
 
 # ---------- 5. Firewall ----------
 PORTS="$(grep -oE '^[[:space:]]*-[[:space:]]*"?[0-9]+:[0-9]+' compose.yaml | grep -oE '[0-9]+:' | tr -d ':' | sort -un)"
-CHANGED=0
-for p in $PORTS; do
-    if ! sudo iptables -C INPUT -p tcp --dport "$p" -j ACCEPT 2>/dev/null; then
-        sudo iptables -I INPUT -p tcp --dport "$p" -j ACCEPT
-        CHANGED=1
-    fi
-done
-log "Portas liberadas no INPUT: $(echo $PORTS)"
-if [ "$CHANGED" = 1 ]; then
-    if command -v netfilter-persistent >/dev/null; then
-        sudo netfilter-persistent save
-        log "Regras persistidas (netfilter-persistent)"
-    else
-        log "AVISO: netfilter-persistent ausente — as regras somem no reboot (sudo apt install iptables-persistent)"
+if systemctl is-active --quiet firewalld 2>/dev/null; then
+    for p in $PORTS; do
+        sudo firewall-cmd --permanent --query-port="$p/tcp" >/dev/null 2>&1 \
+            || sudo firewall-cmd --permanent --add-port="$p/tcp" >/dev/null
+    done
+    sudo firewall-cmd --reload >/dev/null
+    log "firewalld: portas liberadas: $(echo $PORTS)"
+elif systemctl is-active --quiet ufw 2>/dev/null; then
+    for p in $PORTS; do sudo ufw allow "$p/tcp" >/dev/null; done
+    log "ufw: portas liberadas: $(echo $PORTS)"
+else
+    CHANGED=0
+    for p in $PORTS; do
+        if ! sudo iptables -C INPUT -p tcp --dport "$p" -j ACCEPT 2>/dev/null; then
+            sudo iptables -I INPUT -p tcp --dport "$p" -j ACCEPT
+            CHANGED=1
+        fi
+    done
+    log "iptables: portas liberadas no INPUT: $(echo $PORTS)"
+    if [ "$CHANGED" = 1 ]; then
+        if command -v netfilter-persistent >/dev/null; then
+            sudo netfilter-persistent save
+            log "Regras persistidas (netfilter-persistent)"
+        else
+            log "AVISO: netfilter-persistent ausente — as regras somem no reboot (sudo apt install iptables-persistent)"
+        fi
     fi
 fi
+log "Lembrete: portas novas também precisam estar abertas na Security List/NSG da VCN (console Oracle)"
 
 # ---------- 6. Auto-start no boot ----------
 sudo loginctl enable-linger "$USER"

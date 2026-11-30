@@ -2,6 +2,8 @@
 
 Guia completo para rodar o VPN Gateway em instâncias Oracle Cloud (E2 Micro, Ubuntu).
 
+Ordem recomendada num servidor novo: [PPP](#ppp-no-oracle-cloud) → [painel web](#painel-web-no-servidor) (cria as VPNs). Quem já tem o container único ou o compose pode migrar pelas seções abaixo.
+
 
 ## Migrar do container único para compose
 
@@ -12,8 +14,8 @@ sudo apt install -y podman-compose          # provider do `podman compose`
 cp start-server.sh start-server.sh.old      # backup do script antigo
 
 # copiar os scripts do repo (deploy/) para ~/vpn-hub
-curl -fsSLo migrate-to-compose.sh https://raw.githubusercontent.com/moonlipe/vpner/main/deploy/migrate-to-compose.sh
-curl -fsSLo start-server.sh       https://raw.githubusercontent.com/moonlipe/vpner/main/deploy/start-server.sh
+curl -fsSLo migrate-to-compose.sh https://raw.githubusercontent.com/moonlipe/vpn-hub/main/deploy/migrate-to-compose.sh
+curl -fsSLo start-server.sh       https://raw.githubusercontent.com/moonlipe/vpn-hub/main/deploy/start-server.sh
 
 OLD_SCRIPT=./start-server.sh.old bash migrate-to-compose.sh
 cat compose.yaml             # revisar
@@ -39,12 +41,14 @@ bash migrate-to-rootless.sh
 ```
 
 O script instala pré-requisitos, copia os volumes do root (sessão Azure AD, sem novo MFA),
-derruba o rootful, libera no `iptables` as portas do `compose.yaml` (rootless escuta direto no
-host e o firewall padrão da Oracle bloqueia a chain INPUT), habilita linger +
+derruba o rootful, libera no firewall do host (`firewalld`, `ufw` ou `iptables`) as portas do
+`compose.yaml` (rootless escuta direto no host e passa pelo filtro de entrada), habilita linger +
 `podman-restart.service` de usuário e sobe tudo. Depois, use sempre `bash start-server.sh` sem sudo.
 
-Ao adicionar portas novas no `compose.yaml`, libere-as também:
-`sudo iptables -I INPUT -p tcp --dport <porta> -j ACCEPT && sudo netfilter-persistent save`.
+Ao adicionar portas novas no `compose.yaml`, libere-as também (e na Security List/NSG da VCN):
+- firewalld: `sudo firewall-cmd --permanent --add-port=<porta>/tcp && sudo firewall-cmd --reload`
+- ufw: `sudo ufw allow <porta>/tcp`
+- iptables: `sudo iptables -I INPUT -p tcp --dport <porta> -j ACCEPT && sudo netfilter-persistent save`
 
 ## PPP no Oracle Cloud
 
@@ -95,7 +99,36 @@ sudo modprobe ppp_generic          # deve funcionar sem erro
 ls -la /dev/ppp                    # deve existir com permissão 666
 ```
 
+## Painel web no servidor
+
+O painel cria e monitora as VPNs (cada uma num container próprio) e é a forma recomendada de gerenciá-las. Detalhes de uso no [README](README.md#painel-web-vpnhub-panel).
+
+Como usuário normal (**sem sudo**, exceto o linger), em `~/vpn-hub`:
+
+```bash
+systemctl --user enable --now podman.socket           # API do Podman do usuário
+sudo loginctl enable-linger "$USER"                   # roda sem sessão aberta
+systemctl --user enable --now podman-restart.service  # religa containers restart=always no boot
+
+curl -fsSLo compose.panel.yaml https://raw.githubusercontent.com/moonlipe/vpn-hub/main/compose.panel.example.yaml
+curl -fsSLo panel.env          https://raw.githubusercontent.com/moonlipe/vpn-hub/main/panel.env.example
+printf 'PANEL_PORT=8443\nPANEL_BIND_IP=10.99.0.1\n' > .env   # IP do servidor na VPN WireGuard de administração
+nano panel.env                                        # PANEL_ADMIN_USER, PANEL_FORWARD_BIND_IP etc.
+podman compose -p vpnhub-panel -f compose.panel.yaml up -d
+podman logs vpnhub-panel                              # senha inicial do admin, se não definida
+```
+
+Pontos específicos da Oracle:
+- **Acesso só pela VPN de administração:** a porta é publicada apenas em `PANEL_BIND_IP`. Não abra `PANEL_PORT` na Security List/NSG nem no firewall do host.
+- **Portas dos túneis:** os port-forwards criados pelo painel (ex.: `4000`) e a porta de escuta de um WireGuard são publicados no host. Libere cada uma no firewall do host e na Security List/NSG (comandos na seção de migração para rootless), preferindo `PANEL_FORWARD_BIND_IP` com o IP da VPN de administração para não expor RDP na internet.
+- **Primeiro login:** a senha provisória deve ser trocada no primeiro acesso (mínimo de 10 caracteres).
+- **Containers que já existem:** no painel, abra o túnel e use **Assumir gerenciamento**; depois remova o serviço do `compose.yaml` para o compose não recriá-lo.
+- **Atualizar:** `podman compose -p vpnhub-panel -f compose.panel.yaml pull && podman compose -p vpnhub-panel -f compose.panel.yaml up -d`. Atualizar o painel não reinicia nenhum túnel.
+- **Backup:** o estado do painel está no volume `vpnhub-panel-data`. Os segredos das VPNs ficam em `~/.local/share/containers/storage/secrets`, só em base64 com permissão `600`; trate qualquer backup da home como sensível.
+
 ## Container auto-start no reboot
+
+> Com o painel ou o compose isso já está resolvido: os containers usam `restart=always` e o `podman-restart.service` os religa no boot. As opções abaixo valem para o container único.
 
 ### Opção 1: `--restart unless-stopped` (mais simples)
 
@@ -198,4 +231,5 @@ echo "  podman exec $CONTAINER_NAME tail -f /var/log/vpn-hub/snx-watchdog.log"
 | `pppd: The kernel does not support PPP` | Módulo ppp_generic não carregado | `sudo modprobe ppp_generic` |
 | MFA pede toda vez | Volume de sessão não persistente | Usar `-v vpn-daemon-state:/opt/vpn-daemon/.local:Z` |
 | snx-xfrm cai | Config com login-type errado | Usar `vpn_Username_Password` (case-sensitive) |
+| snx-rs: `Missing required parameters` / `Invalid symbol` | Chaves erradas ou senha fora de base64 no `config.toml` | Usar `login-type`, `add-routes` e `password` em base64 (veja `snx-config.example.toml`) |
 | ppp0 não sobe | Permissão ou módulo | Verificar `modprobe` + `chmod` |
