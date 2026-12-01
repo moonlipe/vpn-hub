@@ -189,12 +189,23 @@ func (s *Server) handleCreateTunnel(w http.ResponseWriter, r *http.Request, rc *
 		writeErr(w, code, msg)
 		return
 	}
-	v, _ := s.Store.VPNByID(ctx, id)
 	if code != 0 {
-		s.audit(r, rc.User, store.SevCritical, "tunnel.create.failed", v, "Falha ao criar túnel", msg)
+		// Desfaz o que applyTunnel já gravou (linha no banco, secrets e um container
+		// criado mas não iniciado); sem isso, tentar de novo com o mesmo nome daria 409.
+		// O volume de sessão do Forti fica: pode ser reaproveitado na próxima tentativa.
+		if err := s.Tunnels.Remove(ctx, name, &in.Spec, false); err != nil {
+			msg += " (limpeza no Podman falhou: " + err.Error() + ")"
+		}
+		if id != 0 {
+			if err := s.Store.DeleteVPN(ctx, id); err != nil {
+				s.Log.Error("falha ao desfazer túnel", "container", name, "err", err)
+			}
+		}
+		s.audit(r, rc.User, store.SevCritical, "tunnel.create.failed", nil, "Falha ao criar túnel", name+": "+msg)
 		writeErr(w, code, msg)
 		return
 	}
+	v, _ := s.Store.VPNByID(ctx, id)
 	s.audit(r, rc.User, store.SevInfo, "tunnel.create", v, "Túnel criado pelo painel", in.Spec.Type)
 	writeJSON(w, http.StatusCreated, map[string]int64{"id": id})
 }
