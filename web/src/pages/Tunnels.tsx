@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { api, errMsg, type Bucket, type Secrets, type VPN } from "../api";
 import { useApp, usePoll } from "../app-context";
 import { MFACard } from "../components/MFABanner";
+import { TunnelImport } from "../components/TunnelImport";
 import { TunnelEditor } from "../components/TunnelEditor";
 import { ThemeToggle } from "../components/ThemeToggle";
 import { isRunning, useVPNActions } from "../components/useVPNActions";
@@ -24,16 +25,17 @@ import {
   Toggle,
   cx,
 } from "../components/ui";
-import { ago, bps, bucketLabel, downloadCSV, duration, engineLabel, fmtDateTime, ms, pct, statusLabel } from "../format";
+import { ago, bps, bucketLabel, downloadCSV, downloadFile, duration, engineLabel, fmtDateTime, ms, pct, statusLabel } from "../format";
 
 export function Tunnels({ selectedId }: { selectedId?: number }) {
-  const { me } = useApp();
+  const { me, toast } = useApp();
   const [vpns, setVpns] = useState<VPN[] | null>(null);
   const [error, setError] = useState("");
   const [filter, setFilter] = useState<Bucket | "all">("all");
   const [engine, setEngine] = useState("");
   const [query, setQuery] = useState("");
   const [creating, setCreating] = useState(false);
+  const [importingFile, setImportingFile] = useState(false);
 
   const load = () =>
     api
@@ -98,9 +100,22 @@ export function Tunnels({ selectedId }: { selectedId?: number }) {
           Exportar CSV
         </Button>
         {me.access.admin && (
-          <Button variant="primary" icon="add" onClick={() => setCreating(true)}>
-            Novo túnel
-          </Button>
+          <>
+            <Button icon="upload_file" onClick={() => setImportingFile(true)}>
+              Importar
+            </Button>
+            <Button
+              icon="file_export"
+              disabled={!list.some((v) => v.managed)}
+              title={list.some((v) => v.managed) ? "Baixa a configuração de todos os túneis gerenciados (sem senhas nem chaves)" : "Nenhum túnel gerenciado pelo painel"}
+              onClick={() => exportConfig(undefined, toast)}
+            >
+              Exportar todos
+            </Button>
+            <Button variant="primary" icon="add" onClick={() => setCreating(true)}>
+              Novo túnel
+            </Button>
+          </>
         )}
         {me.access.settings && (
           <Button
@@ -118,6 +133,7 @@ export function Tunnels({ selectedId }: { selectedId?: number }) {
       </PageHeader>
 
       {error && <Alert tone={vpns ? "warning" : "error"}>{error}</Alert>}
+      {importingFile && <TunnelImport existing={list} onClose={() => setImportingFile(false)} onDone={load} />}
       {creating && (
         <TunnelEditor
           onClose={() => setCreating(false)}
@@ -414,6 +430,11 @@ function Inspector({ vpn, busy, onRestart, onChanged }: { vpn: VPN; busy: boolea
             Editar configuração
           </Button>
         )}
+        {admin && vpn.managed && (
+          <Button variant="outline" icon="file_export" onClick={() => exportConfig(vpn, toast)} className="w-full">
+            Exportar configuração
+          </Button>
+        )}
         {admin && !vpn.managed && vpn.status !== "missing" && (
           <Button icon="move_down" onClick={() => setAdopting(true)} className="w-full">
             Assumir gerenciamento
@@ -635,4 +656,15 @@ function EditModal({ vpn, onClose, onSaved }: { vpn: VPN; onClose: () => void; o
       </p>
     </Modal>
   );
+}
+
+/** Baixa a configuração (sem segredos) de um túnel ou de todos os gerenciados. */
+function exportConfig(vpn: VPN | undefined, toast: (msg: string, tone?: "error") => void) {
+  const day = new Date().toISOString().slice(0, 10);
+  (vpn ? api.exportTunnel(vpn.id) : api.exportTunnels())
+    .then((data) => {
+      downloadFile(vpn ? `vpnhub-${vpn.container_name}-${day}.json` : `vpnhub-tunnels-${day}.json`, JSON.stringify(data, null, 2) + "\n", "application/json");
+      toast(`${data.tunnels.length} túnel(is) exportado(s), sem senhas nem chaves.`);
+    })
+    .catch((e) => toast(errMsg(e), "error"));
 }

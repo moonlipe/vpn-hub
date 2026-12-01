@@ -239,6 +239,22 @@ export interface TunnelInput {
   secrets: TunnelSecrets;
 }
 
+/** Arquivo de exportação de túneis (nunca contém segredos). */
+export interface ExportedTunnel {
+  container_name: string;
+  display_name: string;
+  latency_target: string;
+  spec: TunnelSpec;
+  needs: { password: boolean; private_key: boolean; psk_peers: string[] };
+}
+
+export interface TunnelExport {
+  format: "vpnhub-tunnels";
+  version: number;
+  exported_at: string;
+  tunnels: ExportedTunnel[];
+}
+
 export interface PendingMFA {
   vpn_id: number;
   display_name: string;
@@ -318,6 +334,8 @@ export const api = {
   updateTunnel: (id: number, t: TunnelInput) => request<void>("PUT", `/api/tunnels/${id}`, t),
   deleteTunnel: (id: number, removeState: boolean) => request<void>("DELETE", `/api/tunnels/${id}${removeState ? "?state=1" : ""}`),
   importTunnel: (id: number) => request<void>("POST", `/api/tunnels/${id}/import`),
+  exportTunnels: () => request<TunnelExport>("GET", "/api/tunnels/export"),
+  exportTunnel: (id: number) => request<TunnelExport>("GET", `/api/tunnels/${id}/export`),
 
   dashboard: (range: string) => request<Dashboard>("GET", `/api/dashboard${qs({ range })}`),
   events: (q: EventQuery) =>

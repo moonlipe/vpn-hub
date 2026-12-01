@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { api, errMsg, type Engine, type Forward, type TunnelConfig, type TunnelInput, type TunnelSpec, type WGPeer } from "../api";
+import { api, errMsg, type Engine, type ExportedTunnel, type Forward, type TunnelConfig, type TunnelInput, type TunnelSpec, type WGPeer } from "../api";
 import { engineLabel } from "../format";
 import { PermToggle } from "./PermToggle";
 import { Alert, Button, Field, Icon, IconButton, Input, Modal, Segmented, Select, Spinner, T, cx } from "./ui";
@@ -91,19 +91,43 @@ function parseWGConf(txt: string): { spec: NonNullable<TunnelSpec["wireguard"]>;
   return { spec, privateKey, psk };
 }
 
-export function TunnelEditor({ id, onClose, onSaved }: { id?: number; onClose: () => void; onSaved: (id: number) => void }) {
+/** Prepara um túnel vindo de um arquivo de exportação para o formulário de criação. */
+function fromExport(t: ExportedTunnel): TunnelSpec {
+  const spec = fill({ ...t.spec, state_volume: undefined });
+  // A chave pública desta ponta muda se a privada for nova; a original aparece no aviso.
+  if (spec.wireguard) spec.wireguard = { ...spec.wireguard, public_key: "" };
+  return spec;
+}
+
+export function TunnelEditor({
+  id,
+  initial,
+  title: titleOverride,
+  cancelLabel = "Cancelar",
+  onClose,
+  onSaved,
+}: {
+  id?: number;
+  /** Pré-preenche a criação com um túnel de um arquivo exportado (segredos ficam em branco). */
+  initial?: ExportedTunnel;
+  title?: string;
+  cancelLabel?: string;
+  onClose: () => void;
+  onSaved: (id: number) => void;
+}) {
   const editing = id != null;
   const [loaded, setLoaded] = useState<TunnelConfig | null>(null);
   const [defaults, setDefaults] = useState<{ image: string; bind_ip: string } | null>(null);
-  const [kind, setKind] = useState<Kind | null>(null);
-  const [name, setName] = useState("");
-  const [display, setDisplay] = useState("");
-  const [target, setTarget] = useState("");
-  const [spec, setSpec] = useState<TunnelSpec | null>(null);
+  const [kind, setKind] = useState<Kind | null>(initial ? kindOf(initial.spec) : null);
+  const [name, setName] = useState(initial?.container_name ?? "");
+  const [display, setDisplay] = useState(initial?.display_name ?? "");
+  const [target, setTarget] = useState(initial?.latency_target ?? "");
+  const [spec, setSpec] = useState<TunnelSpec | null>(initial ? fromExport(initial) : null);
   const [password, setPassword] = useState("");
   const [pwB64, setPwB64] = useState(false);
   const [privateKey, setPrivateKey] = useState("");
-  const [genKey, setGenKey] = useState(true);
+  // Ao importar, sugere colar a chave antiga: uma chave nova quebra o peer remoto.
+  const [genKey, setGenKey] = useState(!initial?.needs.private_key);
   const [psk, setPSK] = useState<Record<string, string>>({});
   const [importing, setImporting] = useState(false);
   const [confText, setConfText] = useState("");
@@ -184,11 +208,11 @@ export function TunnelEditor({ id, onClose, onSaved }: { id?: number; onClose: (
     setError("");
   };
 
-  const title = editing ? `Editar túnel · ${loaded?.display_name ?? ""}` : "Novo túnel VPN";
+  const title = titleOverride ?? (editing ? `Editar túnel · ${loaded?.display_name ?? ""}` : "Novo túnel VPN");
   const footer = (
     <>
       <Button variant="outline" onClick={onClose} disabled={busy}>
-        Cancelar
+        {cancelLabel}
       </Button>
       {kind && spec && (
         <Button variant="primary" icon={editing ? "save" : "add"} busy={busy} onClick={save}>
@@ -213,6 +237,7 @@ export function TunnelEditor({ id, onClose, onSaved }: { id?: number; onClose: (
           Aplicando no Podman{editing ? "" : " (na primeira vez a imagem é baixada e pode levar alguns minutos)"}…
         </Alert>
       )}
+      {initial && <ImportNotice t={initial} />}
 
       {!kind ? (
         <div className="flex flex-col gap-gutter-sm">
@@ -242,7 +267,7 @@ export function TunnelEditor({ id, onClose, onSaved }: { id?: number; onClose: (
               </Alert>
             )}
 
-            <Group title="Identificação" aside={!editing && <button type="button" onClick={() => { setKind(null); setSpec(null); }} className={cx("font-body text-label-md hover:underline", T.primary)}>Trocar engine ({engineLabel[kind]})</button>}>
+            <Group title="Identificação" aside={!editing && !initial && <button type="button" onClick={() => { setKind(null); setSpec(null); }} className={cx("font-body text-label-md hover:underline", T.primary)}>Trocar engine ({engineLabel[kind]})</button>}>
               <div className="grid grid-cols-1 md:grid-cols-3 gap-gutter-md">
                 <Field label="Nome do container" hint={editing ? "Não pode ser alterado." : "Minúsculas, números, . _ -"}>
                   <Input value={name} disabled={editing} className="font-mono" placeholder={`${kind === "wireguard" ? "wg" : kind}-cliente`} onChange={(e) => setName(e.target.value.toLowerCase())} />
@@ -624,5 +649,36 @@ function Forwards({ spec, setSpec, bindIP }: SpecProps & { bindIP: string }) {
         </Button>
       </div>
     </Group>
+  );
+}
+
+/** O que o arquivo exportado não traz e precisa ser preenchido de novo. */
+function ImportNotice({ t }: { t: ExportedTunnel }) {
+  const items: ReactNode[] = [];
+  if (t.needs.password) items.push("a senha (o arquivo não traz segredos)");
+  if (t.spec.wireguard && t.needs.private_key)
+    items.push(
+      <>
+        a chave privada: cole a original para o outro lado continuar aceitando. Se gerar uma nova, cadastre a nova chave pública no peer remoto
+        {t.spec.wireguard.public_key && (
+          <>
+            {" "}
+            (a original era <span className="font-mono break-all">{t.spec.wireguard.public_key}</span>)
+          </>
+        )}
+      </>,
+    );
+  if (t.needs.psk_peers.length) items.push(`a PresharedKey de ${t.needs.psk_peers.length} peer(s)`);
+  if (t.spec.forti?.auth === "saml") items.push("o login e o MFA do Forti SAML: a sessão salva não vem no arquivo");
+  if (!items.length) return null;
+  return (
+    <Alert tone="warning">
+      <span>Ao importar, preencha:</span>
+      <ul className="list-disc pl-5 mt-1">
+        {items.map((it, i) => (
+          <li key={i}>{it}</li>
+        ))}
+      </ul>
+    </Alert>
   );
 }

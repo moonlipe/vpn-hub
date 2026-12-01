@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"strings"
@@ -400,4 +401,113 @@ func (s *Server) handleMFA(w http.ResponseWriter, r *http.Request, rc *reqCtx) {
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"pending": out})
+}
+
+// ---------------------------------------------------------------- exportação
+
+// Formato do arquivo de exportação. Nunca contém segredos: só a Spec (que já não
+// os tem) e, em "needs", quais segredos o túnel usa, para o importador pedi-los.
+const (
+	exportFormat  = "vpnhub-tunnels"
+	exportVersion = 1
+)
+
+type exportNeeds struct {
+	Password   bool     `json:"password"`
+	PrivateKey bool     `json:"private_key"`
+	PSKPeers   []string `json:"psk_peers"` // chaves públicas dos peers com PresharedKey
+}
+
+type exportedTunnel struct {
+	ContainerName string       `json:"container_name"`
+	DisplayName   string       `json:"display_name"`
+	LatencyTarget string       `json:"latency_target"`
+	Spec          tunnels.Spec `json:"spec"`
+	Needs         exportNeeds  `json:"needs"`
+}
+
+type exportFile struct {
+	Format     string           `json:"format"`
+	Version    int              `json:"version"`
+	ExportedAt time.Time        `json:"exported_at"`
+	Tunnels    []exportedTunnel `json:"tunnels"`
+}
+
+// exportOne monta a entrada de um túnel gerenciado. Os secrets são lidos só para
+// saber quais existem; os valores não saem desta função.
+func (s *Server) exportOne(ctx context.Context, v *store.VPN) (exportedTunnel, error) {
+	var spec tunnels.Spec
+	if err := json.Unmarshal([]byte(v.Spec), &spec); err != nil {
+		return exportedTunnel{}, err
+	}
+	spec.Normalize()
+	// O volume de sessão é deste servidor; ao importar, o painel cria <nome>-state.
+	spec.StateVolume = ""
+	sec, err := s.Tunnels.LoadSecrets(ctx, v.ContainerName)
+	if err != nil {
+		return exportedTunnel{}, fmt.Errorf("ler secrets de %s: %w", v.ContainerName, err)
+	}
+	needs := exportNeeds{Password: sec.Password != "", PrivateKey: sec.PrivateKey != "", PSKPeers: []string{}}
+	if spec.WireGuard != nil {
+		for _, p := range spec.WireGuard.Peers {
+			if p.HasPSK {
+				needs.PSKPeers = append(needs.PSKPeers, p.PublicKey)
+			}
+		}
+	}
+	return exportedTunnel{ContainerName: v.ContainerName, DisplayName: v.DisplayName,
+		LatencyTarget: v.LatencyTarget, Spec: spec, Needs: needs}, nil
+}
+
+func writeExport(w http.ResponseWriter, filename string, list []exportedTunnel) {
+	w.Header().Set("Content-Disposition", `attachment; filename="`+filename+`"`)
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	enc := json.NewEncoder(w)
+	enc.SetIndent("", "  ")
+	_ = enc.Encode(exportFile{Format: exportFormat, Version: exportVersion,
+		ExportedAt: time.Now().UTC().Truncate(time.Second), Tunnels: list})
+}
+
+func (s *Server) handleExportTunnel(w http.ResponseWriter, r *http.Request, rc *reqCtx) {
+	v, ok := s.loadManaged(w, r)
+	if !ok {
+		return
+	}
+	if !v.Managed {
+		writeErr(w, http.StatusConflict, "Só túneis gerenciados pelo painel podem ser exportados.")
+		return
+	}
+	t, err := s.exportOne(r.Context(), v)
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, "Falha ao exportar: "+err.Error())
+		return
+	}
+	s.audit(r, rc.User, store.SevWarning, "tunnel.export", v, "Configuração do túnel exportada", "sem segredos")
+	writeExport(w, "vpnhub-"+v.ContainerName+"-"+time.Now().Format("2006-01-02")+".json", []exportedTunnel{t})
+}
+
+func (s *Server) handleExportTunnels(w http.ResponseWriter, r *http.Request, rc *reqCtx) {
+	vpns, err := s.Store.ListVPNs(r.Context())
+	if err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	list := []exportedTunnel{}
+	names := []string{}
+	for i := range vpns {
+		if !vpns[i].Managed {
+			continue
+		}
+		t, err := s.exportOne(r.Context(), &vpns[i])
+		if err != nil {
+			writeErr(w, http.StatusBadGateway, "Falha ao exportar: "+err.Error())
+			return
+		}
+		list = append(list, t)
+		names = append(names, vpns[i].ContainerName)
+	}
+	s.audit(r, rc.User, store.SevWarning, "tunnel.export", nil,
+		fmt.Sprintf("Configuração de %d túnel(is) exportada", len(list)), "sem segredos: "+strings.Join(names, ", "))
+	writeExport(w, "vpnhub-tunnels-"+time.Now().Format("2006-01-02")+".json", list)
 }

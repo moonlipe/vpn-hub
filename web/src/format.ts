@@ -118,9 +118,13 @@ export function downloadCSV(filename: string, header: string[], rows: (string | 
     return /[";\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
   const body = [header, ...rows].map((r) => r.map(esc).join(";")).join("\r\n");
-  const blob = new Blob(["﻿" + body], { type: "text/csv;charset=utf-8" });
+  downloadFile(filename, "\ufeff" + body, "text/csv;charset=utf-8");
+}
+
+/** Baixa um conteúdo gerado no navegador como arquivo. */
+export function downloadFile(filename: string, content: BlobPart, type: string) {
   const a = document.createElement("a");
-  a.href = URL.createObjectURL(blob);
+  a.href = URL.createObjectURL(new Blob([content], { type }));
   a.download = filename;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);

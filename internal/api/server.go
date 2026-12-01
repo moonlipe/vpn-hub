@@ -78,6 +78,8 @@ func (s *Server) routes() {
 
 	m.Handle("GET /api/mfa", s.authed(s.handleMFA))
 	m.Handle("GET /api/tunnels/defaults", s.authed(s.tunnelDefaults, adminOnly))
+	m.Handle("GET /api/tunnels/export", s.authed(s.handleExportTunnels, adminOnly))
+	m.Handle("GET /api/tunnels/{id}/export", s.authed(s.handleExportTunnel, adminOnly))
 	m.Handle("POST /api/tunnels", s.authed(s.handleCreateTunnel, adminOnly))
 	m.Handle("GET /api/tunnels/{id}", s.authed(s.handleTunnelConfig, adminOnly))
 	m.Handle("PUT /api/tunnels/{id}", s.authed(s.handleUpdateTunnel, adminOnly))
@@ -185,7 +187,7 @@ func (s *Server) authed(h userHandler, opts ...authOpt) http.Handler {
 			return
 		}
 		if admin && !acc.Admin {
-			writeErr(w, http.StatusForbidden, "Só superadministradores podem criar, alterar ou excluir túneis.")
+			writeErr(w, http.StatusForbidden, "Só superadministradores podem gerenciar a configuração dos túneis.")
 			return
 		}
 		if settings && !acc.Settings() {
