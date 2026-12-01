@@ -138,6 +138,11 @@ vpn-configs/
   Spec sem segredos em `vpns.spec`; segredos em Podman secrets `vpnhub.<container>.{store,password,wgconf,snxconf}`
   (`store` = JSON com tudo, nunca montado). `Apply` grava secrets antes de remover o container. Labels `vpnhub.managed=true`.
   "Assumir gerenciamento" (`Import`) lê env/config de um container do compose e o recria gerenciado.
+- Export/import (`handlers_tunnels.go`, `web/src/components/TunnelImport.tsx`): `GET /api/tunnels/export` e
+  `/api/tunnels/{id}/export` (só superadmin, auditado `tunnel.export`), formato `vpnhub-tunnels` v1 = Spec sem `state_volume`
+  + `needs` (quais segredos existiam). **Nunca** incluir valores de segredos. A importação não tem endpoint: o front sanitiza o
+  arquivo e chama `POST /api/tunnels` por túnel (o `decodeJSON` rejeita campos extras).
+- Criação que falha no Podman é desfeita (container, secrets e linha do banco); o volume `<nome>-state` fica.
 - MFA do Forti SAML (`internal/monitor/mfa.go`): `tail -F` do `vpn_daemon.log` por container; `GET /api/mfa` + banner global no front.
 
 ### Chaves do config.toml do snx-rs (não inventar nomes)

@@ -200,7 +200,19 @@ Superadministradores criam, editam e excluem túneis pela tela **Túneis VPN** (
 
 **Port-forwards:** cada linha publica uma porta do host que encaminha, pelo túnel, para um serviço do cliente (por exemplo `4000 → 10.0.0.100:3389` para RDP). Só essas portas saem do container; o host não alcança as sub-redes do cliente diretamente, o que mantém as VPNs isoladas entre si.
 
-**Depois de criado:** o inspetor tem **Editar configuração**, **Excluir túnel** e **Assumir gerenciamento** (para containers que vieram do compose). Para testar o caminho de um port-forward, use `podman exec <container> ping <ip-do-cliente>`.
+**Depois de criado:** o inspetor tem **Editar configuração**, **Exportar configuração**, **Excluir túnel** e **Assumir gerenciamento** (para containers que vieram do compose). Para testar o caminho de um port-forward, use `podman exec <container> ping <ip-do-cliente>`.
+
+#### Exportar e importar túneis
+
+Só superadministradores. **Exportar** (no inspetor, um túnel; no topo da tela, **Exportar todos**) baixa um JSON com a configuração dos túneis gerenciados: engine, gateway, usuário, peers, rotas, port-forwards, DNS e alvo de latência. **Importar** lê esse arquivo e abre cada túnel no formulário de criação, já preenchido, para você conferir e criar. Serve para migrar de servidor, clonar um túnel ou guardar a configuração.
+
+O arquivo **nunca traz segredos**: senhas, chave privada do WireGuard e PSKs ficam de fora (o arquivo só indica quais existiam) e precisam ser preenchidos de novo ao importar. Consequências:
+
+- **WireGuard:** a chave privada gerada pelo painel não sai dele. Para o outro lado continuar aceitando, cole a chave original; se gerar uma nova, cadastre a nova chave pública no peer remoto.
+- **Forti SAML:** a sessão salva não vai no arquivo; o primeiro acesso pede login e MFA.
+- **Backup:** o export guarda só a configuração. Um backup completo precisa também dos Podman secrets (`~/.local/share/containers/storage/secrets`) e do volume do painel.
+
+O arquivo não tem senhas, mas tem gateways, usuários e IPs dos clientes: trate como documento interno. Cada exportação fica registrada na auditoria (`tunnel.export`).
 
 **Limites conhecidos:** dois túneis WireGuard no mesmo host se alcançam por `host.containers.internal:<porta>`, não pelo IP da LAN do host. Os segredos ficam em Podman secrets, protegidos por permissão de arquivo (`600`) e sem criptografia em repouso; para proteger discos e backups, use criptografia de disco no servidor.
 
