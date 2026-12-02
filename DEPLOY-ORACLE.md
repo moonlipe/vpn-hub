@@ -126,6 +126,29 @@ Pontos específicos da Oracle:
 - **Atualizar:** `podman compose -p vpnhub-panel -f compose.panel.yaml pull && podman compose -p vpnhub-panel -f compose.panel.yaml up -d`. Atualizar o painel não reinicia nenhum túnel.
 - **Backup:** o estado do painel está no volume `vpnhub-panel-data`. Os segredos das VPNs ficam em `~/.local/share/containers/storage/secrets`, só em base64 com permissão `600`; trate qualquer backup da home como sensível.
 
+### VPN de administração dentro de um container
+
+Se a WireGuard por onde você acessa o servidor roda num container (por exemplo, um serviço do compose das VPNs), o IP dela só existe no namespace de rede desse container. Publicar o painel nesse IP falha com `rootlessport listen tcp <IP>:<porta>: bind: cannot assign requested address`.
+
+Nesse caso o painel entra na rede do container da WireGuard, sem publicar porta no host. No `compose.panel.yaml`, troque o bloco `ports:` por:
+
+```yaml
+    network_mode: "container:<nome-do-container-wg>"   # veja com: podman ps --format '{{.Names}}'
+```
+
+No `panel.env`, faça o painel escutar só no IP da VPN (não nas outras interfaces do container):
+
+```bash
+PANEL_LISTEN_HOST=<IP do servidor na VPN>
+```
+
+Sem `ports:`, o `PANEL_BIND_IP` deixa de ser usado. Depois, `podman compose -p vpnhub-panel -f compose.panel.yaml down && podman compose -p vpnhub-panel -f compose.panel.yaml up -d`, e o painel atende em `http://<IP da VPN>:<PANEL_PORT>`.
+
+Cuidados:
+- **O painel depende desse container.** Se a WireGuard for recriada (update do compose, troca de imagem), o painel perde a rede: rode de novo o `up -d` do painel depois que a VPN voltar.
+- **Não gerencie essa VPN pelo painel.** "Assumir gerenciamento", editar ou parar o túnel derruba ao mesmo tempo a VPN, o SSH e o próprio painel. Deixe-a no compose, só monitorada, ou garanta antes outro acesso (console serial da Oracle).
+- **`PANEL_FORWARD_BIND_IP`** também não pode ser esse IP (ele não existe no host); deixe vazio e controle a exposição dos port-forwards no firewall e na Security List.
+
 ## Container auto-start no reboot
 
 > Com o painel ou o compose isso já está resolvido: os containers usam `restart=always` e o `podman-restart.service` os religa no boot. As opções abaixo valem para o container único.

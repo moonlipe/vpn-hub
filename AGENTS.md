@@ -121,7 +121,8 @@ vpn-configs/
 
 ## Painel web
 
-- Compose próprio (`-p vpnhub-panel`), fala com o Podman via socket montado.
+- Compose próprio (`-p vpnhub-panel`), fala com o Podman via socket montado. Se a WG de administração roda num container,
+  o painel usa `network_mode: container:<wg>` + `PANEL_LISTEN_HOST` (não gerenciar essa VPN pelo painel).
 - Adota containers existentes (label `vpnhub.type` ou imagem; ignora `--rm`); ações = start/stop/restart; logs via SSE.
 - Acesso por perfis (`internal/store/profiles.go`): perms power/edit/reveal/settings + escopo de VPNs;
   `users.is_admin` = superadmin. VPN fora do escopo → 404.

@@ -160,6 +160,7 @@ podman logs vpnhub-panel        # senha inicial do admin, se não definida em pa
 ```
 
 A porta só é publicada em `PANEL_BIND_IP`, então o painel não fica exposto na interface pública. Não é preciso abrir a porta no firewall.
+Se a VPN de administração roda num container (o IP dela não existe no host e o `up` falha com `cannot assign requested address`), veja [VPN de administração dentro de um container](DEPLOY-ORACLE.md#vpn-de-administração-dentro-de-um-container).
 
 **Permissões:** o acesso é dado por **perfis**. Cada perfil tem um escopo de túneis (lista explícita ou "todos, inclusive futuros"), membros e permissões que se somam quando o usuário está em mais de um perfil:
 
@@ -231,6 +232,7 @@ Definidas em `panel.env` (e `PANEL_PORT`/`PANEL_BIND_IP` no `.env` ao lado do co
 |---|---|---|
 | `PANEL_PORT` | *(obrigatória)* | Porta HTTP do painel |
 | `PANEL_BIND_IP` | *(obrigatória no compose)* | IP do host onde a porta é publicada (o da VPN de administração) |
+| `PANEL_LISTEN_HOST` | *(todas as interfaces)* | IP em que o processo escuta dentro do container; usado quando o painel compartilha a rede do container da WireGuard de administração ([DEPLOY-ORACLE.md](DEPLOY-ORACLE.md#vpn-de-administração-dentro-de-um-container)) |
 | `PANEL_ADMIN_USER` | `admin` | Nome do primeiro superadmin (só com o banco vazio) |
 | `PANEL_ADMIN_PASSWORD` | *(gerada)* | Senha inicial (mín. 10 caracteres); sem ela, uma é gerada e mostrada uma vez em `podman logs` |
 | `PANEL_SESSION_TTL` | `12h` | Expiração da sessão por inatividade (máximo absoluto: 7 dias) |

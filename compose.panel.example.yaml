@@ -12,7 +12,9 @@
 # derruba o painel e atualizar o painel não reinicia túnel.
 #
 # Acesso só pela VPN de administração: a porta é publicada APENAS no IP
-# do host nessa VPN (PANEL_BIND_IP), nunca em 0.0.0.0.
+# do host nessa VPN (PANEL_BIND_IP), nunca em 0.0.0.0. Se essa VPN roda
+# num container, use network_mode: "container:<wg>" no lugar de ports: e
+# PANEL_LISTEN_HOST no panel.env (DEPLOY-ORACLE.md).
 # =============================================================
 name: vpnhub-panel
 
