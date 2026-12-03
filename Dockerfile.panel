@@ -7,7 +7,8 @@
 # =============================================================
 
 # ---------- front (React + Vite) ----------
-FROM node:24-alpine AS web
+# Front e Go rodam na arquitetura do builder (sem emulação); o Go faz cross-compile.
+FROM --platform=$BUILDPLATFORM node:24-alpine AS web
 WORKDIR /src/web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci --no-audit --no-fund
@@ -17,7 +18,8 @@ COPY web/src ./src
 RUN npm run build
 
 # ---------- binário Go (estático, com o front embutido) ----------
-FROM golang:1.26-alpine AS build
+FROM --platform=$BUILDPLATFORM golang:1.26-alpine AS build
+ARG TARGETOS TARGETARCH
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
@@ -25,7 +27,7 @@ COPY cmd ./cmd
 COPY internal ./internal
 COPY web/embed.go ./web/embed.go
 COPY --from=web /src/web/dist ./web/dist
-RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/vpnhub-panel ./cmd/vpnhub-panel
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /out/vpnhub-panel ./cmd/vpnhub-panel
 
 # ---------- imagem final ----------
 # Roda como root DENTRO do container: no Podman rootless isso é o usuário do
