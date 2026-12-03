@@ -119,6 +119,11 @@ func (s *Server) applyTunnel(ctx context.Context, name string, in *tunnelInput, 
 		}
 		in.Secrets.Password, in.Secrets.PasswordB64 = string(dec), false
 	}
+	// Antes de gravar a spec: se outro container (o painel, por exemplo) usa a rede
+	// deste, o Podman recusa a remoção e o banco ficaria com a spec nova sem aplicar.
+	if code, msg := s.checkNetDependents(ctx, name); code != 0 {
+		return 0, code, msg
+	}
 	sec, err := mergeSecrets(&in.Spec, in.Secrets, cur)
 	if err != nil {
 		return 0, http.StatusInternalServerError, err.Error()
@@ -144,6 +149,19 @@ func (s *Server) applyTunnel(ctx context.Context, name string, in *tunnelInput, 
 	_ = s.Store.SetDesiredState(ctx, id, store.DesiredRunning) // Apply sempre liga o container
 	go s.Monitor.Refresh(context.Background(), id)
 	return id, 0, ""
+}
+
+// checkNetDependents recusa recriar/remover um container cuja rede é usada por outros.
+func (s *Server) checkNetDependents(ctx context.Context, name string) (int, string) {
+	deps, err := s.Tunnels.NetDependents(ctx, name)
+	if err != nil {
+		return http.StatusBadGateway, "Podman indisponível: " + err.Error()
+	}
+	if len(deps) == 0 {
+		return 0, ""
+	}
+	return http.StatusConflict, fmt.Sprintf("O container %s compartilha a rede deste túnel (network_mode). "+
+		"Recriá-lo derrubaria a rede de %s; altere este túnel pelo compose.", strings.Join(deps, ", "), strings.Join(deps, ", "))
 }
 
 func capitalize(s string) string {
@@ -362,6 +380,10 @@ func (s *Server) handleDeleteTunnel(w http.ResponseWriter, r *http.Request, rc *
 	defer tunnelMu.Unlock()
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), tunnelOpTimeout)
 	defer cancel()
+	if code, msg := s.checkNetDependents(ctx, v.ContainerName); code != 0 {
+		writeErr(w, code, msg)
+		return
+	}
 	monitor.ExpectStop(v.ContainerName)
 	if err := s.Tunnels.Remove(ctx, v.ContainerName, &spec, removeState); err != nil {
 		writeErr(w, http.StatusBadGateway, "Falha ao remover no Podman: "+err.Error())

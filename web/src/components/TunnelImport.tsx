@@ -18,7 +18,7 @@ function cleanSpec(raw: Record<string, unknown>): TunnelSpec | null {
   const spec: TunnelSpec = {
     forwards: arr(raw.forwards).map((f): Forward => {
       const o = obj(f) ?? {};
-      return { host_port: num(o.host_port), remote_host: str(o.remote_host), remote_port: num(o.remote_port) };
+      return { host_port: num(o.host_port), remote_host: str(o.remote_host), remote_port: num(o.remote_port), no_publish: o.no_publish === true };
     }),
     dns_servers: str(raw.dns_servers),
     debug: raw.debug === true,

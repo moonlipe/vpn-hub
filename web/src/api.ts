@@ -168,6 +168,8 @@ export interface Forward {
   host_port: number;
   remote_host: string;
   remote_port: number;
+  /** só dentro da VPN: o socat escuta no container, sem publicar a porta no host */
+  no_publish?: boolean;
 }
 
 export interface WGPeer {

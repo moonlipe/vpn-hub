@@ -94,6 +94,8 @@ type Inspect struct {
 		Destination string `json:"Destination"`
 	} `json:"Mounts"`
 	HostConfig struct {
+		// NetworkMode "container:<id>" = usa a rede de outro container (network_mode do compose).
+		NetworkMode  string `json:"NetworkMode"`
 		PortBindings map[string][]struct {
 			HostIP   string `json:"HostIp"`
 			HostPort string `json:"HostPort"`

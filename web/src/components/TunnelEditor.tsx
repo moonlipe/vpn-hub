@@ -627,9 +627,10 @@ function Forwards({ spec, setSpec, bindIP }: SpecProps & { bindIP: string }) {
     <Group title="Port-forwards">
       <p className={cx("font-body text-body-sm -mt-gutter-sm", T.muted)}>
         Publica uma porta do host ({bindIP || "todas as interfaces"}) que encaminha, pelo túnel, para um serviço do cliente (ex.: RDP, SSH, banco).
+        Marque "Só na VPN" para o socat escutar apenas dentro do container (acesso pelo IP da VPN), sem ocupar a porta no host.
       </p>
       {fw.map((f, i) => (
-        <div key={i} className="grid grid-cols-[1fr_auto_2fr_1fr_auto] items-end gap-gutter-sm">
+        <div key={i} className="grid grid-cols-[1fr_auto_2fr_1fr_auto_auto] items-end gap-gutter-sm">
           <Field label={i === 0 ? "Porta no host" : ""}>
             <Input inputMode="numeric" className="font-mono" value={f.host_port || ""} onChange={(e) => setRow(i, { host_port: Number(e.target.value) || 0 })} />
           </Field>
@@ -640,6 +641,10 @@ function Forwards({ spec, setSpec, bindIP }: SpecProps & { bindIP: string }) {
           <Field label={i === 0 ? "Porta" : ""}>
             <Input inputMode="numeric" className="font-mono" value={f.remote_port || ""} placeholder="3389" onChange={(e) => setRow(i, { remote_port: Number(e.target.value) || 0 })} />
           </Field>
+          <label className="mb-2.5 flex items-center gap-1.5 whitespace-nowrap font-body text-body-sm" title="Não publica a porta no host">
+            <input type="checkbox" checked={!!f.no_publish} onChange={(e) => setRow(i, { no_publish: e.target.checked })} />
+            Só na VPN
+          </label>
           <IconButton icon="delete" label="Remover port-forward" className="mb-1" onClick={() => setSpec({ ...spec, forwards: fw.filter((_, j) => j !== i) })} />
         </div>
       ))}

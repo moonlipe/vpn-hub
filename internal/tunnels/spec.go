@@ -28,6 +28,9 @@ type Forward struct {
 	HostPort   int    `json:"host_port"`
 	RemoteHost string `json:"remote_host"`
 	RemotePort int    `json:"remote_port"`
+	// NoPublish: o socat só escuta dentro do container (acesso pelo IP da VPN,
+	// ex.: WireGuard de administração); a porta não é publicada no host.
+	NoPublish bool `json:"no_publish,omitempty"`
 }
 
 type Forti struct {

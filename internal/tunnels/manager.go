@@ -83,6 +83,40 @@ func (m *Manager) SaveSecrets(ctx context.Context, container string, sec Secrets
 	return m.pm.CreateSecret(ctx, storeSecret(container), data, map[string]string{"vpnhub.container": container})
 }
 
+// NetDependents lista os containers que usam a rede de container
+// (network_mode: "container:<container>"), como o próprio painel quando ele
+// entra na rede da WireGuard de administração. Recriar ou remover o container
+// derrubaria a rede deles, e o Podman recusa a remoção.
+func (m *Manager) NetDependents(ctx context.Context, container string) ([]string, error) {
+	target, err := m.pm.Inspect(ctx, container)
+	if errors.Is(err, podman.ErrNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	targetName := strings.TrimPrefix(target.Name, "/")
+	list, err := m.pm.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, c := range list {
+		if c.ID == target.ID {
+			continue
+		}
+		ins, err := m.pm.Inspect(ctx, c.ID)
+		if err != nil {
+			continue // removido entre o List e o Inspect
+		}
+		ref, ok := strings.CutPrefix(ins.HostConfig.NetworkMode, "container:")
+		if ok && (ref == target.ID || ref == targetName || (len(ref) >= 12 && strings.HasPrefix(target.ID, ref))) {
+			out = append(out, c.Name())
+		}
+	}
+	return out, nil
+}
+
 // Apply (re)cria o container do túnel a partir da Spec e dos segredos.
 // É idempotente: remove o container e os secrets atuais antes de recriar.
 // O volume de estado (sessão SAML do Forti) é preservado.
@@ -118,6 +152,9 @@ func (m *Manager) Apply(ctx context.Context, container string, spec *Spec, sec S
 	if fw := spec.SocatForwards(); fw != "" {
 		cs.Env["SOCAT_FORWARDS"] = fw
 		for _, f := range spec.Forwards {
+			if f.NoPublish {
+				continue
+			}
 			cs.PortMappings = append(cs.PortMappings, podman.PortMapping{
 				HostIP: m.BindIP, HostPort: uint16(f.HostPort), ContainerPort: uint16(f.HostPort), Protocol: "tcp"})
 		}
@@ -249,7 +286,9 @@ func (m *Manager) Import(ctx context.Context, container, typ string) (*Spec, Sec
 			if e1 != nil || e2 != nil {
 				return nil, sec, fmt.Errorf("SOCAT_FORWARDS com porta inválida: %q", item)
 			}
-			spec.Forwards = append(spec.Forwards, Forward{HostPort: hp, RemoteHost: p[1], RemotePort: rp})
+			// Porta que o container não publicava continua só dentro dele.
+			_, published := ins.HostConfig.PortBindings[strconv.Itoa(hp)+"/tcp"]
+			spec.Forwards = append(spec.Forwards, Forward{HostPort: hp, RemoteHost: p[1], RemotePort: rp, NoPublish: !published})
 		}
 	}
 	readFile := func(path string) (string, error) {
