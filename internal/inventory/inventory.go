@@ -80,7 +80,13 @@ func (inv *Inventory) Sync(ctx context.Context) error {
 	byName := make(map[string]store.VPN, len(known))
 	for _, v := range known {
 		byName[v.ContainerName] = v
-		_, present := live[v.ContainerName]
+		c, present := live[v.ContainerName]
+		if present && v.DesiredState == "" {
+			// Túnel adotado (ou banco recém-migrado): o estado atual vira o desejado.
+			if err := inv.st.InitDesiredState(ctx, v.ID, DesiredFromState(c.State)); err != nil {
+				return err
+			}
+		}
 		if v.Missing == present { // mudou de estado
 			if err := inv.st.SetVPNMissing(ctx, v.ID, !present); err != nil {
 				return err
@@ -126,6 +132,17 @@ func (inv *Inventory) detectType(ctx context.Context, c podman.Container) string
 	}
 	return TypeUnknown
 }
+
+// DesiredFromState converte o State do Podman no estado desejado equivalente.
+func DesiredFromState(state string) string {
+	if IsRunning(state) {
+		return store.DesiredRunning
+	}
+	return store.DesiredStopped
+}
+
+// IsRunning diz se o State do Podman conta como ligado.
+func IsRunning(state string) bool { return state == "running" || state == "paused" }
 
 func normalizeType(t string) string {
 	switch strings.ToLower(t) {

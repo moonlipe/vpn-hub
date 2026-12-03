@@ -151,7 +151,7 @@ Cuidados:
 
 ## Container auto-start no reboot
 
-> Com o painel ou o compose isso já está resolvido: os containers usam `restart=always` e o `podman-restart.service` os religa no boot. As opções abaixo valem para o container único.
+> Com o painel ou o compose isso já está resolvido: o `podman-restart.service` religa no boot os containers `restart=always` (o painel e os do compose); o painel então restaura o estado ligado/desligado de cada túnel. As opções abaixo valem para o container único.
 
 ### Opção 1: `--restart unless-stopped` (mais simples)
 

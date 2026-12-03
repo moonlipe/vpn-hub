@@ -104,12 +104,14 @@ func (m *Manager) Apply(ctx context.Context, container string, spec *Spec, sec S
 	labels := map[string]string{"vpnhub.container": container}
 
 	cs := podman.CreateSpec{
-		Name:          container,
-		Image:         m.Image,
-		Labels:        map[string]string{"vpnhub.type": spec.Type, LabelManaged: "true"},
-		Env:           map[string]string{},
-		Privileged:    true,
-		RestartPolicy: "always", // o podman-restart.service só religa no boot containers "always"
+		Name:       container,
+		Image:      m.Image,
+		Labels:     map[string]string{"vpnhub.type": spec.Type, LabelManaged: "true"},
+		Env:        map[string]string{},
+		Privileged: true,
+		// on-failure: o Podman religa se o processo cair, mas o podman-restart.service
+		// não liga no boot; quem religa é o painel, pelo estado desejado (internal/bootstate).
+		RestartPolicy: "on-failure",
 		Devices:       []podman.Device{{Path: "/dev/net/tun"}},
 		Sysctl:        map[string]string{"net.ipv4.ip_forward": "1"},
 	}

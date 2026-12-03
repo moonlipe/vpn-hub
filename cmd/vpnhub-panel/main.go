@@ -14,6 +14,7 @@ import (
 
 	"github.com/moonlipe/vpn-hub/internal/api"
 	"github.com/moonlipe/vpn-hub/internal/auth"
+	"github.com/moonlipe/vpn-hub/internal/bootstate"
 	"github.com/moonlipe/vpn-hub/internal/config"
 	"github.com/moonlipe/vpn-hub/internal/inventory"
 	"github.com/moonlipe/vpn-hub/internal/monitor"
@@ -65,6 +66,7 @@ func run(log *slog.Logger) error {
 	mon := monitor.New(pm, st, inv, log, cfg.MetricsInterval)
 	go mon.Run(ctx)
 	go mon.WatchEvents(ctx)
+	go (&bootstate.Restorer{PM: pm, St: st, Inv: inv, Mon: mon, Log: log}).Run(ctx)
 	tun := tunnels.NewManager(pm, cfg.VPNImage)
 	tun.BindIP = cfg.ForwardBindIP
 

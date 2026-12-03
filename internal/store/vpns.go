@@ -7,6 +7,13 @@ import (
 	"time"
 )
 
+// Estado que o túnel deve ter: gravado pelas ações do painel e restaurado
+// depois de um reboot do host (internal/bootstate).
+const (
+	DesiredRunning = "running"
+	DesiredStopped = "stopped"
+)
+
 type VPN struct {
 	ID            int64     `json:"id"`
 	ContainerName string    `json:"container_name"`
@@ -14,17 +21,18 @@ type VPN struct {
 	DisplayName   string    `json:"display_name"`
 	LatencyTarget string    `json:"latency_target"`
 	Missing       bool      `json:"missing"`
-	Managed       bool      `json:"managed"` // criado/gerenciado pelo painel
-	Spec          string    `json:"-"`       // JSON da tunnels.Spec (sem segredos)
+	Managed       bool      `json:"managed"`       // criado/gerenciado pelo painel
+	Spec          string    `json:"-"`             // JSON da tunnels.Spec (sem segredos)
+	DesiredState  string    `json:"desired_state"` // DesiredRunning, DesiredStopped ou "" (desconhecido)
 	CreatedAt     time.Time `json:"created_at"`
 }
 
-const vpnCols = `id, container_name, type, display_name, latency_target, missing, managed, spec, created_at`
+const vpnCols = `id, container_name, type, display_name, latency_target, missing, managed, spec, desired_state, created_at`
 
 func scanVPN(row interface{ Scan(...any) error }) (*VPN, error) {
 	var v VPN
 	var created int64
-	err := row.Scan(&v.ID, &v.ContainerName, &v.Type, &v.DisplayName, &v.LatencyTarget, &v.Missing, &v.Managed, &v.Spec, &created)
+	err := row.Scan(&v.ID, &v.ContainerName, &v.Type, &v.DisplayName, &v.LatencyTarget, &v.Missing, &v.Managed, &v.Spec, &v.DesiredState, &created)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -97,4 +105,33 @@ func (s *Store) SaveManagedVPN(ctx context.Context, containerName, typ, displayN
 		   latency_target = excluded.latency_target, managed = 1, spec = excluded.spec, updated_at = excluded.updated_at
 		 RETURNING id`, containerName, typ, displayName, latencyTarget, spec, t, t).Scan(&id)
 	return id, err
+}
+
+// SetDesiredState grava se o túnel deve ficar ligado (DesiredRunning) ou
+// desligado (DesiredStopped) depois de um reboot.
+func (s *Store) SetDesiredState(ctx context.Context, id int64, state string) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE vpns SET desired_state = ?, updated_at = ? WHERE id = ?`, state, now(), id)
+	return err
+}
+
+// InitDesiredState preenche o estado desejado só se ainda for desconhecido.
+func (s *Store) InitDesiredState(ctx context.Context, id int64, state string) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE vpns SET desired_state = ? WHERE id = ? AND desired_state = ''`, state, id)
+	return err
+}
+
+// GetMeta/SetMeta guardam valores internos do painel (fora das Settings editáveis).
+func (s *Store) GetMeta(ctx context.Context, key string) (string, error) {
+	var v string
+	err := s.db.QueryRowContext(ctx, `SELECT value FROM settings WHERE key = ?`, "meta."+key).Scan(&v)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return v, err
+}
+
+func (s *Store) SetMeta(ctx context.Context, key, value string) error {
+	_, err := s.db.ExecContext(ctx,
+		`INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`, "meta."+key, value)
+	return err
 }

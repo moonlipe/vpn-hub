@@ -143,6 +143,11 @@ vpn-configs/
   `/api/tunnels/{id}/export` (só superadmin, auditado `tunnel.export`), formato `vpnhub-tunnels` v1 = Spec sem `state_volume`
   + `needs` (quais segredos existiam). **Nunca** incluir valores de segredos. A importação não tem endpoint: o front sanitiza o
   arquivo e chama `POST /api/tunnels` por túnel (o `decodeJSON` rejeita campos extras).
+- Estado após reboot (`internal/bootstate`): `vpns.desired_state` (`running`/`stopped`) é gravado pelas ações
+  start/stop/restart e pelo `Apply`; o inventário preenche o vazio com o estado atual. Ao subir, se o `boot_id` do kernel
+  mudou (salvo em `settings` como `meta.boot_id`), o painel liga/desliga os túneis (duas passadas, 45 s entre elas).
+  Túneis gerenciados usam `restart=on-failure` (o `podman-restart.service` não os liga; com `always` ligaria até os
+  desligados). Não atualizar o estado por `podman events`: o `stop --all` do shutdown marcaria tudo como desligado.
 - Criação que falha no Podman é desfeita (container, secrets e linha do banco); o volume `<nome>-state` fica.
 - MFA do Forti SAML (`internal/monitor/mfa.go`): `tail -F` do `vpn_daemon.log` por container; `GET /api/mfa` + banner global no front.
 

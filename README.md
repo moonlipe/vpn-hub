@@ -181,7 +181,7 @@ Superadministradores criam, editam e excluem túneis pela tela **Túneis VPN** (
 
 - **Engines:** FortiGate (SAML ou usuário/senha), WireGuard (gera a chave no servidor ou aceita uma existente; dá para colar um `.conf`) e Check Point (snx-rs). Port-forwards, DNS e debug são comuns a todas.
 - **Segredos:** senhas, chave privada e PSKs viram **Podman secrets** (`vpnhub.<container>.*`), montados com modo 0400 ou injetados como variável. Não aparecem no `podman inspect` nem na API; o editor só mostra "mantida" e campo em branco preserva o valor.
-- **Container:** a imagem vem de `PANEL_VPN_IMAGE`; labels `vpnhub.type` e `vpnhub.managed=true`; `restart=always`. A porta de escuta do WireGuard é publicada em UDP e os port-forwards em TCP, no IP definido por `PANEL_FORWARD_BIND_IP` (vazio = todas as interfaces). Forti ganha o volume `<container>-state` com a sessão SAML.
+- **Container:** a imagem vem de `PANEL_VPN_IMAGE`; labels `vpnhub.type` e `vpnhub.managed=true`; `restart=on-failure` (quem religa no boot é o painel, veja abaixo). A porta de escuta do WireGuard é publicada em UDP e os port-forwards em TCP, no IP definido por `PANEL_FORWARD_BIND_IP` (vazio = todas as interfaces). Forti ganha o volume `<container>-state` com a sessão SAML.
 - **Editar** recria o container (o túnel cai por alguns segundos). **Excluir** remove o container e os secrets; o volume de sessão do Forti só sai se você marcar a opção.
 - **MFA ao vivo:** quando um Forti SAML pede aprovação, o número aparece num banner no topo de todas as telas, para quem vê aquele túnel, e é enviado ao webhook, se configurado.
 - **Containers do compose:** no inspetor, **Assumir gerenciamento** lê a configuração atual (variáveis, config montada, volume de sessão), grava os segredos como secrets e recria o container. Depois, tire o serviço do `compose.yaml`.
@@ -217,12 +217,16 @@ O arquivo não tem senhas, mas tem gateways, usuários e IPs dos clientes: trate
 
 **Limites conhecidos:** dois túneis WireGuard no mesmo host se alcançam por `host.containers.internal:<porta>`, não pelo IP da LAN do host. Os segredos ficam em Podman secrets, protegidos por permissão de arquivo (`600`) e sem criptografia em repouso; para proteger discos e backups, use criptografia de disco no servidor.
 
-Para os túneis voltarem após um reboot (Podman rootless), habilite o serviço que reinicia containers `restart=always`:
+**Reboot do servidor:** o painel guarda se cada túnel está ligado ou desligado (muda ao ligar/desligar/reiniciar pelo painel e ao criar ou reconfigurar um túnel). Ao subir depois de um reboot do host, liga os que estavam ligados e desliga os que estavam desligados; os eventos aparecem como `boot.start`/`boot.stop`. Reiniciar só o painel não mexe nos túneis. Ligar ou desligar pela linha de comando (`podman start/stop`) não altera esse estado.
+
+O painel (`restart: always`) precisa subir sozinho no boot (Podman rootless):
 
 ```bash
 systemctl --user enable podman-restart.service
 loginctl enable-linger "$USER"
 ```
+
+Túneis gerenciados criados antes dessa versão ainda têm `restart=always`: sobem sozinhos no boot e, se estavam desligados, o painel os desliga logo depois. Reconfigurar (salvar) o túnel recria o container com `on-failure`.
 
 #### Variáveis do painel
 

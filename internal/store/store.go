@@ -155,6 +155,10 @@ var migrations = []string{
 	// 3: túneis gerenciados pelo painel (spec sem segredos; segredos ficam em Podman secrets).
 	`ALTER TABLE vpns ADD COLUMN managed INTEGER NOT NULL DEFAULT 0;
 	ALTER TABLE vpns ADD COLUMN spec TEXT NOT NULL DEFAULT '';`,
+
+	// 4: estado desejado (ligado/desligado) para restaurar após reboot do host.
+	// '' = ainda não conhecido; o inventário adota o estado atual do container.
+	`ALTER TABLE vpns ADD COLUMN desired_state TEXT NOT NULL DEFAULT '';`,
 }
 
 func (s *Store) migrate(ctx context.Context) error {

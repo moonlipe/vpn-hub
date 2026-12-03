@@ -141,6 +141,7 @@ func (s *Server) applyTunnel(ctx context.Context, name string, in *tunnelInput, 
 		return id, http.StatusBadGateway, "Falha ao aplicar no Podman: " + err.Error()
 	}
 	_ = s.Store.SetVPNMissing(ctx, id, false)
+	_ = s.Store.SetDesiredState(ctx, id, store.DesiredRunning) // Apply sempre liga o container
 	go s.Monitor.Refresh(context.Background(), id)
 	return id, 0, ""
 }

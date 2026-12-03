@@ -379,6 +379,13 @@ func (s *Server) handleVPNAction(w http.ResponseWriter, r *http.Request, rc *req
 		writeErr(w, http.StatusBadGateway, msgs[1]+": "+err.Error())
 		return
 	}
+	desired := store.DesiredRunning
+	if action == "stop" {
+		desired = store.DesiredStopped
+	}
+	if err := s.Store.SetDesiredState(ctx, v.ID, desired); err != nil {
+		s.Log.Warn("gravar estado desejado falhou", "container", v.ContainerName, "err", err)
+	}
 	s.audit(r, rc.User, store.SevInfo, "vpn."+action, v, msgs[0], "")
 	s.Monitor.Refresh(context.WithoutCancel(r.Context()), v.ID)
 	w.WriteHeader(http.StatusNoContent)
